@@ -125,10 +125,10 @@ func handleWebCommand() {
 		osExit(1)
 	}
 	if !waitWebServerFn(5 * time.Second) {
-		fmt.Println("⚠ Servidor web iniciado, mas ainda não respondeu. Abrindo o navegador mesmo assim...")
-		fmt.Println("  Se a interface não abrir, o log de auditoria do web mostra o motivo:")
+		fmt.Println("⚠ Interface iniciada, mas o servidor local ainda não respondeu.")
+		fmt.Println("  Se a janela não abrir, o log de auditoria do web mostra o motivo:")
 		fmt.Println("    focusguard-web.log ao lado do executável, ou em %PROGRAMDATA%\\FocusGuard\\")
+		return
 	}
-	openBrowserFn(webURL)
-	fmt.Printf("✔ Interface web: %s\n", webURL)
+	fmt.Printf("✔ Interface FocusGuard aberta (%s)\n", webURL)
 }

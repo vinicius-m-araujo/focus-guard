@@ -620,11 +620,11 @@ func TestMain_NoArgsOpensWeb(t *testing.T) {
 
 	output := captureStdout(t, main)
 
-	if opened != webURL {
-		t.Errorf("navegador não aberto com a URL certa: %q", opened)
+	if opened != "" {
+		t.Errorf("não deveria abrir navegador externo quando focusguard-web abre janela WebView2: %q", opened)
 	}
-	if !strings.Contains(output, "Interface web") {
-		t.Errorf("output deveria mencionar a interface web, got: %s", output)
+	if !strings.Contains(output, "Interface FocusGuard aberta") {
+		t.Errorf("output deveria mencionar a interface FocusGuard, got: %s", output)
 	}
 }
 
@@ -1864,10 +1864,10 @@ func TestHandleWebCommand_SpawnsServerWhenDown(t *testing.T) {
 	if spawned != fakeWeb {
 		t.Errorf("spawned = %q, want %q", spawned, fakeWeb)
 	}
-	if opened != webURL {
-		t.Errorf("navegador não aberto: %q", opened)
+	if opened != "" {
+		t.Errorf("não deveria abrir navegador externo ao iniciar WebView2: %q", opened)
 	}
-	if !strings.Contains(output, "Interface web") {
+	if !strings.Contains(output, "Interface FocusGuard aberta") {
 		t.Errorf("output deveria anunciar a interface, got: %s", output)
 	}
 }
@@ -1953,8 +1953,8 @@ func TestHandleWebCommand_KillsStaleInstanceBeforeSpawning(t *testing.T) {
 	if spawned != fakeWeb {
 		t.Errorf("spawned = %q, want %q", spawned, fakeWeb)
 	}
-	if opened != webURL {
-		t.Errorf("navegador não aberto com a URL certa: %q", opened)
+	if opened != "" {
+		t.Errorf("não deveria abrir navegador externo ao iniciar WebView2: %q", opened)
 	}
 }
 

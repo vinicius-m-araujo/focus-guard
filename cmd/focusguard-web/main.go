@@ -9,11 +9,13 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"errors"
 	"flag"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -33,6 +35,7 @@ func main() {
 
 	addr := flag.String("addr", httpapi.DefaultAddr, "endereço de escuta (somente localhost)")
 	assetsDir := flag.String("assets", "", "diretório alternativo com a UI compilada (dev; vazio = embutida)")
+	headless := flag.Bool("headless", false, "executa apenas o servidor HTTP sem abrir janela WebView2")
 	flag.Parse()
 
 	assets, err := fs.Sub(embeddedAssets, "assets")
@@ -56,8 +59,8 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 
-	log.Printf("[focusguard-web] Interface web: http://%s", *addr)
-	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
 		if isAddrInUse(err) {
 			// O "loop" da edição Server: uma instância antiga segurando a
 			// porta faz cada spawn novo morrer aqui em silêncio. Deixa a
@@ -66,6 +69,33 @@ func main() {
 		}
 		log.Fatalf("focusguard-web: %v", err)
 	}
+
+	url := "http://" + ln.Addr().String()
+	log.Printf("[focusguard-web] Interface: %s (headless=%v)", url, *headless)
+
+	errCh := make(chan error, 1)
+	go func() {
+		if err := server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	if *headless {
+		if err := <-errCh; err != nil {
+			log.Fatalf("focusguard-web: %v", err)
+		}
+		return
+	}
+
+	if err := openWebView(url); err != nil {
+		_ = server.Close()
+		log.Fatalf("focusguard-web: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_ = server.Shutdown(ctx)
 }
 
 // isAddrInUse reports whether err is a TCP bind "address already in use"
