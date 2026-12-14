@@ -108,6 +108,11 @@ GitHub Actions CI checks (`.github/workflows/test.yml`) run on `windows-latest` 
 
 ### Golden Rules to Prevent CI Failures:
 - 🛡️ **Mock OS Binaries in Unit Tests**: Unit tests run unprivileged in CI. **NEVER** invoke real `netsh`, `sc.exe`, or modify the real `hosts` file. Always mock OS interactions via function pointers (`execCommand`), filesystem interfaces, or temporary directories.
+- 🔒 **MANDATORY Full CI Pre-Flight Before Commit / Release**: Before every commit or release tag, **ALWAYS** run the full CI check suite — never skip the security audits or ARM64 build:
+  - `./scripts/validate-windows.ps1 -SkipInstall` (or full `./scripts/validate-windows.ps1`), explicitly confirming **`npm audit --audit-level=high`** (in `focusguard-ui/`) and **`go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...`** both pass with **zero** vulnerabilities.
+  - `GOARCH=arm64 CGO_ENABLED=0 go build ./...` (Windows ARM64 build).
+  - `bash scripts/check-session-log.sh` and `bash scripts/check-session-log.sh --today`.
+  - If `cmd/focusguard-daemon` test execution requires elevation locally due to its `requireAdministrator` `.syso` manifest, run `go test` across all other packages plus `go test -c ./cmd/focusguard-daemon` (in GitHub Actions `windows-latest`, the runner runs elevated and executes all packages).
 - 🏎️ **Race-Condition Safety**: Protect all shared concurrent state in domain and infrastructure packages with `sync.Mutex` or `sync.RWMutex`. Always cancel background goroutines when calling `Stop()` or context cancellation.
 - 🔄 **Always Run `make sync-rules`**: Whenever you edit `GEMINI.md`, synchronize `AGENT.md` immediately.
 - 📋 **Maintain Daily Session Logs**: Record session handoffs in `docs/session-log/YYYY-MM-DD.md` with sections:

@@ -76,7 +76,7 @@ FocusGuard exclusively supports **Windows 10/11** (x86_64 and ARM64). Linux and 
 
 ## 2. Language and stack
 
-- **Go 1.26.10** (module `focusguard`). Desktop builds use `CGO_ENABLED=0`; race checks require CGO and MinGW-w64 on Windows.
+- **Go 1.26.12** (module `focusguard`). Desktop builds use `CGO_ENABLED=0`; race checks require CGO and MinGW-w64 on Windows.
 - Key dependencies: `fsnotify` (filesystem watchers), `getlantern/systray` (tray), `creativeprojects/go-selfupdate` (update engine), `golang.org/x/sys` (Windows services), `golang.org/x/mod/semver` (version comparison).
 - **Stdlib first**: Avoid adding new dependencies unless strictly necessary.
 
@@ -252,23 +252,23 @@ The GitHub Actions CI suite (`.github/workflows/test.yml`) runs on `windows-late
 
 ### 5.2 Definition of Done — all items must pass before completion:
 
-- [ ] `go build ./...` succeeds
+- [ ] `./scripts/validate-windows.ps1 -SkipInstall` (or `./scripts/validate-windows.ps1`) passes — **including `npm audit --audit-level=high` and `govulncheck ./...`**
+- [ ] `go build ./...` and `GOARCH=arm64 CGO_ENABLED=0 go build ./...` succeed
 - [ ] `go vet ./...` succeeds
 - [ ] `gofmt -l .` reports no unformatted files (or run `gofmt -w .`)
-- [ ] `go test ./... -count=1 -timeout=60s` passes
+- [ ] `go test ./... -count=1 -timeout=120s` passes (locally without elevation, run all non-daemon packages + `go test -c ./cmd/focusguard-daemon`)
 - [ ] `make sync-rules-check` passes (zero drift between `GEMINI.md` and `AGENT.md`)
-- [ ] `make session-check` passes (today's handoff log exists in `docs/session-log/`)
+- [ ] `make session-check` and `bash scripts/check-session-log.sh` pass
 - [ ] `git status` shows no stray compiled artifacts
 - [ ] New code is fully covered by automated tests written first (TDD)
 - [ ] Commit message follows Conventional Commits format
 - [ ] Any architectural, convention, or rule changes are documented in `AGENTS.md` and `GEMINI.md`
 
-```bash
-go build ./...
-go vet ./...
-go test ./... -count=1 -timeout=60s
-make sync-rules-check
-make session-check
+```powershell
+# Mandatory full CI pre-flight (run before every commit/release):
+pwsh -File scripts/validate-windows.ps1 -SkipInstall
+$env:GOARCH = 'arm64'; $env:CGO_ENABLED = '0'; go build ./...
+bash scripts/check-session-log.sh --today
 ```
 
 ---

@@ -7,6 +7,17 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ## [Não publicado]
 
+## [0.28.1] - 2026-12-14
+
+### 🔒 Segurança, Toolchain & Protocolo de CI
+
+- **Atualização do Go para `1.26.12`** —
+  atualizado `go.mod` de `1.26.10` para `1.26.12`, resolvendo todas as 6 vulnerabilidades reportadas pelo `govulncheck` na biblioteca padrão (`net/http` e `mime/multipart`).
+- **Correção de vulnerabilidade no frontend (`focusguard-ui`)** —
+  atualizado `focusguard-ui/package-lock.json` via `npm audit fix` (`ws`), zerando vulnerabilidades de severidade `high` no `npm audit`.
+- **Protocolo obrigatório de pré-validação de CI** —
+  documentado em `AGENTS.md` e `GEMINI.md` o pré-requisito de rodar `scripts/validate-windows.ps1` (incluindo `npm audit --audit-level=high` e `govulncheck`), build ARM64 e `scripts/check-session-log.sh` antes de cada commit/release, e corrigido o cabeçalho de `docs/session-log/2026-11-30.md`.
+
 ## [0.28.0] - 2026-12-14
 
 ### 🛡️ Blindagem de Bloqueio Ativo, Acesso Direto & Página Motivacional
