@@ -117,9 +117,9 @@ Every contributor and AI agent must adhere to the 10 core architectural decision
 - **Invariant**: Any modification detected by watchers without a matching hash in memory is classified as external tampering, reverted immediately, and logged in `tamper.jsonl`.
 
 #### ADR-05: Zero-Backdoor / Strict Focus Policy
-- **Decision**: FocusGuard provides **NO** manual unblock command, shortcut, bypass, or backdoor to terminate an active Pomodoro or hard block session before its scheduled expiration.
-- **Rationale**: FocusGuard's core value is behavioral integrity through irrevocability.
-- **Invariant**: Prohibit any endpoint, parameter, or shortcut that enables early unblocking during active sessions.
+- **Decision**: FocusGuard provides **NO** manual unblock command, shortcut, bypass, or backdoor to terminate or shorten an active Pomodoro or hard block session before its scheduled expiration.
+- **Rationale**: FocusGuard's core value is behavioral integrity through irrevocability; replacing an active block with a shorter one or dropping it on a `netsh` error would break protection.
+- **Invariant**: Prohibit any endpoint, parameter, or shortcut that enables early unblocking or shortening during active sessions. `Scheduler.Block`, `BlockDomains`, and `--replace` prevent shortening active blocks and preserve pre-existing blocks on `enforcer` failure; `enforcer.FilterBlockableIPs` strips loopback/unspecified/link-local/multicast IPs so already-sinkholed `hosts` entries (`127.0.0.1` / `::1`) never trigger `netsh` invalid-IP errors.
 
 #### ADR-06: Independent Watchdog & Smart Recovery
 - **Decision**: An independent Windows service (`focusguard-watchdog`) monitors daemon health via loopback IPC heartbeat.
@@ -143,6 +143,10 @@ Every contributor and AI agent must adhere to the 10 core architectural decision
 #### ADR-10: Best-Effort Non-Fatal OS Operations
 - **Decision**: Failures in non-critical OS operations (desktop toast notifications, secondary firewall rule sweep, non-critical registry query) are logged as warnings and never panic or abort the daemon.
 - **Invariant**: OS errors must be handled gracefully without crashing the core blocking loop.
+
+#### ADR-11: Passwordless Local Web UI & Default-On Motivational Interceptor
+- **Decision**: The loopback Web UI (`focusguard-web` on `127.0.0.1:48902`) grants direct local access without a login/password screen (matching CLI and Tray loopback trust), and the Focus Interceptor Page (`:80`/`:443` static motivational block page) starts enabled by default unless explicitly opted out (`InterceptorDisabled` in `state.json`).
+- **Invariant**: `httpapi` authorizes local requests without requiring a session cookie while keeping `user-verify` blocked from `/api/action`; `Scheduler` defaults `interceptorEnabled = true` unless `state.InterceptorDisabled` is true.
 
 ---
 

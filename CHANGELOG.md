@@ -7,6 +7,19 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ## [Não publicado]
 
+## [0.28.0] - 2026-12-14
+
+### 🛡️ Blindagem de Bloqueio Ativo, Acesso Direto & Página Motivacional
+
+- **Correção do erro `netsh` ao re-bloquear domínios já bloqueados** —
+  `enforcer.FilterBlockableIPs` passa a rejeitar endereços de loopback (`127.0.0.0/8`, `::1`), não especificados (`0.0.0.0`, `::`), link-local e multicast em `validateIPs` e `expectedBlockedIPs`, evitando que resoluções DNS via `hosts` já sinkholado quebrem o batch do `netsh` com `A specified IP address or address keyword is not valid`.
+- **Preservação e não-encurtamento de bloqueios ativos** —
+  `Scheduler.Block`, `Scheduler.BlockDomains` e `--replace` impedem diminuir a expiração de um bloqueio em vigor, mesclam/preservam os `ResolvedIPs` anteriores e restauram o bloqueio pré-existente (RAM, disco, `hosts` e timer) em qualquer falha de `store` ou `enforcer`. Na interface web (`Bloquear`), o botão `Substituir` é desabilitado quando a duração escolhida encurtaria o bloqueio ativo.
+- **Acesso direto na Interface Web (sem senha/login)** —
+  removido o gate de autenticação por cookie/senha no `httpapi` (`requireAuth` e `/api/auth/status` liberam o acesso local direto) e removidas a tela de login, botão `Sair` e seção de gerenciamento de usuários/senhas na UI.
+- **Página motivacional estática ativa por padrão** —
+  a Focus Interceptor Page (`:80`/`:443` com frase motivacional e tempo restante) passa a iniciar ativada por padrão no daemon, salvo desativação explícita (`InterceptorDisabled`).
+
 ## [0.26.0] - 2026-11-08
 
 ### 🎯 Criação de Presets na Tela Bloquear & Melhorias Gerais de UI
