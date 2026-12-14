@@ -9,11 +9,11 @@ import (
 	"focusguard/internal/transport/metrics"
 )
 
-func TestMetricsRequiresAuth(t *testing.T) {
+func TestMetricsAllowsLocalWithoutCookie(t *testing.T) {
 	_, h := newTestServer(&stubClient{}, uiFS())
 	rec := doJSON(t, h, nil, "GET", "/api/metrics", "", "", "127.0.0.1:48902")
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401", rec.Code)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
 	}
 }
 

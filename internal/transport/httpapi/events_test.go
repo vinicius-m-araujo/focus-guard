@@ -10,11 +10,14 @@ import (
 	"focusguard/internal/transport/ipc"
 )
 
-func TestEventsRequiresAuth(t *testing.T) {
-	_, h := newTestServer(&stubClient{}, uiFS())
+func TestEventsAllowsLocalWithoutCookie(t *testing.T) {
+	sc := &stubClient{fn: func(ipc.Request) (*ipc.Response, error) {
+		return nil, errors.New("eof")
+	}}
+	_, h := newTestServer(sc, uiFS())
 	rec := doJSON(t, h, nil, "GET", "/api/events", "", "", "127.0.0.1:48902")
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401", rec.Code)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
 	}
 }
 

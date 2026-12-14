@@ -129,9 +129,10 @@ func (h *Handler) extend(req *BlockInput, d time.Duration) (*BlockResult, error)
 
 func (h *Handler) blockOrConflict(req *BlockInput, d time.Duration) (*BlockResult, error) {
 	// Ask-first: domínio já bloqueado é CONFLITO para o usuário resolver
-	// (somar/substituir), não sobrescrita silenciosa. --replace pula.
-	if !req.Replace {
-		if existing := h.blocks.ActiveBlock(req.Domain); existing != nil {
+	// (somar/substituir), não sobrescrita silenciosa. --replace pula, mas
+	// nunca permite diminuir o tempo restante de um bloqueio ativo.
+	if existing := h.blocks.ActiveBlock(req.Domain); existing != nil {
+		if !req.Replace {
 			return &BlockResult{
 				Code:          ipcerr.CodeDomainConflict,
 				Conflict:      true,
@@ -139,6 +140,11 @@ func (h *Handler) blockOrConflict(req *BlockInput, d time.Duration) (*BlockResul
 				Message: fmt.Sprintf("Domínio já bloqueado até %s. Use --extend para somar ou --replace para reiniciar.",
 					existing.ExpiresAt.Local().Format("15:04:05 02/01/2006")),
 			}, nil
+		}
+		if time.Now().Add(d).Before(existing.ExpiresAt) {
+			return nil, ipcerr.New(ipcerr.CodeInvalid, fmt.Sprintf(
+				"Não é possível diminuir um bloqueio ativo (expira em %s). Use --extend para somar tempo.",
+				existing.ExpiresAt.Local().Format("15:04:05 02/01/2006")))
 		}
 	}
 	block, err := h.blocks.Block(req.Domain, d)

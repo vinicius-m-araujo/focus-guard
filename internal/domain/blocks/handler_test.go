@@ -122,6 +122,17 @@ func TestBlock_ReplacePulaConflito(t *testing.T) {
 	}
 }
 
+func TestBlock_ReplaceNaoPermiteDiminuirBloqueio(t *testing.T) {
+	existing := &policy.Block{Domain: "youtube.com", ExpiresAt: time.Now().Add(2 * time.Hour)}
+	f := &fakeBlocker{active: existing}
+	h := New(f, fakeCatalog{})
+	_, err := h.Handle(context.Background(), &BlockInput{Domain: "youtube.com", Duration: "30m", Replace: true})
+	assertActionError(t, err, ipcerr.CodeInvalid)
+	if _, ok := f.blocked["youtube.com"]; ok {
+		t.Fatal("Block não deveria ter sido chamado para diminuir um bloqueio ativo")
+	}
+}
+
 func TestBlock_PresetResolveErro(t *testing.T) {
 	h := New(&fakeBlocker{}, fakeCatalog{})
 	resp, err := h.Handle(context.Background(), &BlockInput{Preset: "foo", Duration: "4h"})

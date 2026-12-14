@@ -83,10 +83,10 @@ func resolveBlockIPs(domain string) ([]string, error) {
 
 	wwwIPs, wwwErr := resolveFunc("www." + domain)
 	if wwwErr != nil {
-		return ips, nil
+		return enforcer.FilterBlockableIPs(ips), nil
 	}
 
-	return mergeWWWIPs(ips, wwwIPs), nil
+	return enforcer.FilterBlockableIPs(mergeWWWIPs(ips, wwwIPs)), nil
 }
 
 // resolveBlockIPsCtx is the context-aware counterpart of resolveBlockIPs used
@@ -101,10 +101,10 @@ func resolveBlockIPsCtx(ctx context.Context, domain string) ([]string, error) {
 
 	wwwIPs, wwwErr := resolveFuncCtx(ctx, "www."+domain)
 	if wwwErr != nil {
-		return ips, nil
+		return enforcer.FilterBlockableIPs(ips), nil
 	}
 
-	return mergeWWWIPs(ips, wwwIPs), nil
+	return enforcer.FilterBlockableIPs(mergeWWWIPs(ips, wwwIPs)), nil
 }
 
 // mergeWWWIPs appends the www subdomain's IPs to the base list, de-duplicating.
@@ -222,7 +222,7 @@ type Scheduler struct {
 	// interceptorEnabled persiste se a Focus Interceptor Page está ativa
 	// (Fase 3): quando ligada, o hosts aponta o bloqueado para o próprio
 	// host e o daemon serve uma página explicando o bloqueio em vez de
-	// "conexão recusada". Desligada por default.
+	// "conexão recusada". Ligada por padrão (desativável via InterceptorDisabled).
 	interceptorEnabled bool
 	// snapshot is the immutable read cache for ListBlocks, rebuilt on demand so
 	// query paths never iterate the source-of-truth map. Writers only mark it
@@ -261,12 +261,13 @@ func (s *Scheduler) notifyChange() {
 
 func NewScheduler(st stateStore, enf enforcer.Enforcer) *Scheduler {
 	s := &Scheduler{
-		store:       st,
-		enforcer:    enf,
-		blocks:      make(map[string]policy.Block),
-		timers:      make(map[string]*time.Timer),
-		refreshStop: make(chan struct{}),
-		dns:         &dnsCache{entries: make(map[string]dnsEntry)},
+		store:              st,
+		enforcer:           enf,
+		blocks:             make(map[string]policy.Block),
+		timers:             make(map[string]*time.Timer),
+		refreshStop:        make(chan struct{}),
+		dns:                &dnsCache{entries: make(map[string]dnsEntry)},
+		interceptorEnabled: true,
 	}
 	empty := make([]policy.Block, 0)
 	s.snapshot.Store(&empty)
@@ -349,7 +350,11 @@ func refreshResolvedIPs(entries []refreshEntry, timeout time.Duration, resolve f
 			defer cancel()
 
 			newIPs, err := resolve(ctx, e.domain)
-			if err != nil || len(newIPs) == 0 {
+			if err != nil {
+				return
+			}
+			newIPs = enforcer.FilterBlockableIPs(newIPs)
+			if len(newIPs) == 0 {
 				return
 			}
 
@@ -370,7 +375,7 @@ func refreshResolvedIPs(entries []refreshEntry, timeout time.Duration, resolve f
 // difference (missing/extra domain, altered timestamps or IPs) means the disk copy
 // no longer mirrors the in-memory state and must be restored.
 func statesEqual(a, b *store.State) bool {
-	if a.InterceptorEnabled != b.InterceptorEnabled {
+	if a.InterceptorEnabled != b.InterceptorEnabled || a.InterceptorDisabled != b.InterceptorDisabled {
 		return false
 	}
 	if len(a.Blocks) != len(b.Blocks) {
@@ -397,10 +402,11 @@ func (s *Scheduler) ramState() *store.State {
 		blocks[domain] = block
 	}
 	return &store.State{
-		Version:            1,
-		Blocks:             blocks,
-		LastKnownTime:      s.lastKnownTime,
-		InterceptorEnabled: s.interceptorEnabled,
+		Version:             1,
+		Blocks:              blocks,
+		LastKnownTime:       s.lastKnownTime,
+		InterceptorEnabled:  s.interceptorEnabled,
+		InterceptorDisabled: !s.interceptorEnabled,
 	}
 }
 
@@ -454,7 +460,7 @@ func (s *Scheduler) bootstrapLocked() error {
 		s.blocks[domain] = block
 	}
 	s.lastKnownTime = state.LastKnownTime
-	s.interceptorEnabled = state.InterceptorEnabled
+	s.interceptorEnabled = !state.InterceptorDisabled
 	s.invalidateSnapshot()
 	s.bootstrapped = true
 	return nil
@@ -646,28 +652,56 @@ func (s *Scheduler) startPeriodicIPRefresh(interval time.Duration) {
 }
 
 func (s *Scheduler) Block(domain string, duration time.Duration) (*policy.Block, error) {
-	ips, err := s.resolveBlockIPsCached(domain)
-	if err != nil {
-		return nil, fmt.Errorf("scheduler: %w", err)
-	}
+	s.mu.RLock()
+	existing, hasExisting := s.blocks[domain]
+	s.mu.RUnlock()
 
 	now := time.Now()
-	block := policy.Block{
-		Domain:      domain,
-		StartedAt:   now,
-		ExpiresAt:   now.Add(duration),
-		ResolvedIPs: ips,
+	if hasExisting && existing.IsActive() && now.Add(duration).Before(existing.ExpiresAt) {
+		return nil, fmt.Errorf("scheduler: não é possível diminuir um bloqueio ativo para %s (expira em %s)",
+			domain, existing.ExpiresAt.Local().Format("15:04:05 02/01/2006"))
+	}
+
+	ips, err := s.resolveBlockIPsCached(domain)
+	if err != nil {
+		if !(hasExisting && existing.IsActive() && len(existing.ResolvedIPs) > 0) {
+			return nil, fmt.Errorf("scheduler: %w", err)
+		}
+		ips = nil
 	}
 
 	s.mu.Lock()
+	prev, hadPrev := s.blocks[domain]
+	now = time.Now()
+	newExpiresAt := now.Add(duration)
+	if hadPrev && prev.IsActive() {
+		if newExpiresAt.Before(prev.ExpiresAt) {
+			s.mu.Unlock()
+			return nil, fmt.Errorf("scheduler: não é possível diminuir um bloqueio ativo para %s (expira em %s)",
+				domain, prev.ExpiresAt.Local().Format("15:04:05 02/01/2006"))
+		}
+		ips, _ = mergeResolvedIPs(prev.ResolvedIPs, ips)
+	}
+	ips = enforcer.FilterBlockableIPs(ips)
+
+	block := policy.Block{
+		Domain:      domain,
+		StartedAt:   now,
+		ExpiresAt:   newExpiresAt,
+		ResolvedIPs: ips,
+	}
+
 	wasEmpty := len(s.blocks) == 0
 	s.blocks[domain] = block
 	s.invalidateSnapshot()
 	if err := s.store.Save(s.ramState()); err != nil {
-		// Reverte a RAM: sem o disco persistido, o domínio não pode ficar
-		// ativo sem timer e sem regra aplicada (estado zumbi) — o bloqueio
-		// é descartado, como BlockDomains já faz.
-		delete(s.blocks, domain)
+		// Reverte a RAM: restaura o bloqueio anterior se existia, ou remove o
+		// novo para não deixar estado zumbi sem timer.
+		if hadPrev {
+			s.blocks[domain] = prev
+		} else {
+			delete(s.blocks, domain)
+		}
 		s.invalidateSnapshot()
 		s.mu.Unlock()
 		return nil, fmt.Errorf("scheduler: erro ao salvar estado: %w", err)
@@ -675,10 +709,14 @@ func (s *Scheduler) Block(domain string, duration time.Duration) (*policy.Block,
 	s.mu.Unlock()
 
 	if err := s.enforcer.BlockDomain(domain, ips); err != nil {
-		// Reverte a RAM e o disco: um bloqueio que falhou não pode deixar o
-		// domínio ativo sem timer (estado zumbi).
+		// Reverte a RAM e o disco: preserva um bloqueio pré-existente ativo
+		// (nunca derruba proteção em vigor por falha no enforcer).
 		s.mu.Lock()
-		delete(s.blocks, domain)
+		if hadPrev {
+			s.blocks[domain] = prev
+		} else {
+			delete(s.blocks, domain)
+		}
 		s.invalidateSnapshot()
 		_ = s.store.Save(s.ramState())
 		s.mu.Unlock()
@@ -759,34 +797,62 @@ func (s *Scheduler) BlockDomains(domains []string, duration time.Duration) ([]po
 		return nil, fmt.Errorf("scheduler: nenhum domínio para bloquear")
 	}
 
+	s.mu.RLock()
+	existingActive := make(map[string]policy.Block, len(unique))
+	for _, d := range unique {
+		if b, ok := s.blocks[d]; ok && b.IsActive() {
+			existingActive[d] = b
+		}
+	}
+	s.mu.RUnlock()
+
 	// Resolve all domains in parallel with an individual timeout each, reusing
 	// the DNS cache for domains resolved within the last dnsCacheTTL.
-	resolved := refreshResolvedIPs(resolveEntries(unique), dnsRefreshTimeout, s.resolveBlockIPsCachedCtx)
-	if len(resolved) != len(unique) {
-		for _, d := range unique {
-			if _, ok := resolved[d]; !ok {
+	resolved, resolveErrs := resolveBatchIPs(unique, dnsRefreshTimeout, s.resolveBlockIPsCachedCtx)
+	for _, d := range unique {
+		if err, failed := resolveErrs[d]; failed && err != nil {
+			if _, ok := existingActive[d]; !ok {
 				return nil, fmt.Errorf("scheduler: falha ao resolver %s", d)
 			}
 		}
 	}
 
 	now := time.Now()
-	blocks := make([]policy.Block, 0, len(unique))
-	for _, d := range unique {
-		b := policy.Block{
-			Domain:      d,
-			StartedAt:   now,
-			ExpiresAt:   now.Add(duration),
-			ResolvedIPs: resolved[d],
-		}
-		blocks = append(blocks, b)
-	}
-
 	s.mu.Lock()
 	wasEmpty := len(s.blocks) == 0
-	for _, b := range blocks {
-		s.blocks[b.Domain] = b
+	prevMap := make(map[string]policy.Block, len(unique))
+	hadPrev := make(map[string]bool, len(unique))
+	blocks := make([]policy.Block, 0, len(unique))
+
+	for _, d := range unique {
+		prev, ok := s.blocks[d]
+		if ok {
+			prevMap[d] = prev
+			hadPrev[d] = true
+		}
+
+		startedAt := now
+		expiresAt := now.Add(duration)
+		ips := enforcer.FilterBlockableIPs(resolved[d])
+		if ok && prev.IsActive() {
+			if prev.ExpiresAt.After(expiresAt) {
+				expiresAt = prev.ExpiresAt
+				startedAt = prev.StartedAt
+			}
+			ips, _ = mergeResolvedIPs(prev.ResolvedIPs, ips)
+			ips = enforcer.FilterBlockableIPs(ips)
+		}
+
+		b := policy.Block{
+			Domain:      d,
+			StartedAt:   startedAt,
+			ExpiresAt:   expiresAt,
+			ResolvedIPs: ips,
+		}
+		blocks = append(blocks, b)
+		s.blocks[d] = b
 	}
+
 	// O Sync do enforcer recebe TODOS os blocos ativos (pré-existentes + lote),
 	// não só o lote: o Sync reescreve o hosts e varre regras órfãs com base no
 	// conjunto que recebe — passar só o lote removeria a proteção (hosts +
@@ -800,10 +866,13 @@ func (s *Scheduler) BlockDomains(domains []string, duration time.Duration) ([]po
 	}
 	s.invalidateSnapshot()
 	if err := s.store.Save(s.ramState()); err != nil {
-		// Reverte a RAM: sem o disco persistido, os domínios não podem ficar
-		// ativos sem timer (estado zumbi) — o lote inteiro é descartado.
+		// Reverte a RAM: restaura blocos pré-existentes e descarta os novos.
 		for _, b := range blocks {
-			delete(s.blocks, b.Domain)
+			if hadPrev[b.Domain] {
+				s.blocks[b.Domain] = prevMap[b.Domain]
+			} else {
+				delete(s.blocks, b.Domain)
+			}
 		}
 		s.invalidateSnapshot()
 		s.mu.Unlock()
@@ -813,14 +882,22 @@ func (s *Scheduler) BlockDomains(domains []string, duration time.Duration) ([]po
 
 	// A single batched Sync writes the hosts file once for the whole batch.
 	if err := s.enforcer.Sync(allActive); err != nil {
-		// Reverte a RAM e o disco: um lote que falhou não pode deixar os
-		// domínios ativos sem timer (estado zumbi).
+		// Reverte a RAM e o disco: preserva blocos pré-existentes e re-arma
+		// seus timers; apenas novos blocos do lote que falhou são removidos.
 		s.mu.Lock()
 		for _, b := range blocks {
-			delete(s.blocks, b.Domain)
-			if t, ok := s.timers[b.Domain]; ok {
-				t.Stop()
-				delete(s.timers, b.Domain)
+			if hadPrev[b.Domain] {
+				prev := prevMap[b.Domain]
+				s.blocks[b.Domain] = prev
+				if prev.IsActive() {
+					s.setupTimerLocked(prev)
+				}
+			} else {
+				delete(s.blocks, b.Domain)
+				if t, ok := s.timers[b.Domain]; ok {
+					t.Stop()
+					delete(s.timers, b.Domain)
+				}
 			}
 		}
 		s.invalidateSnapshot()
@@ -841,6 +918,44 @@ func (s *Scheduler) BlockDomains(domains []string, duration time.Duration) ([]po
 
 	s.notifyChange()
 	return blocks, nil
+}
+
+func resolveBatchIPs(domains []string, timeout time.Duration, resolve func(ctx context.Context, domain string) ([]string, error)) (map[string][]string, map[string]error) {
+	ipsByDomain := make(map[string][]string, len(domains))
+	errsByDomain := make(map[string]error)
+	if len(domains) == 0 {
+		return ipsByDomain, errsByDomain
+	}
+
+	var (
+		wg  sync.WaitGroup
+		mu  sync.Mutex
+		sem = make(chan struct{}, maxConcurrentDNSResolutions)
+	)
+
+	for _, d := range domains {
+		wg.Add(1)
+		go func(domain string) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+
+			ctx, cancel := context.WithTimeout(context.Background(), timeout)
+			defer cancel()
+
+			ips, err := resolve(ctx, domain)
+			mu.Lock()
+			if err != nil {
+				errsByDomain[domain] = err
+			} else {
+				ipsByDomain[domain] = enforcer.FilterBlockableIPs(ips)
+			}
+			mu.Unlock()
+		}(d)
+	}
+
+	wg.Wait()
+	return ipsByDomain, errsByDomain
 }
 
 // resolveEntries converts a list of domains into refresh entries with no

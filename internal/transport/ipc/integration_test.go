@@ -81,7 +81,7 @@ func TestIntegration_BlockAndStatus(t *testing.T) {
 
 	resp, err := client.Send(Request{
 		Action:   "block",
-		Domain:   "localhost",
+		Domain:   "198.51.100.1",
 		Duration: "1h",
 	})
 	if err != nil {
@@ -90,7 +90,7 @@ func TestIntegration_BlockAndStatus(t *testing.T) {
 	if !resp.Success {
 		t.Fatalf("expected success, got: %s", resp.Message)
 	}
-	if !strings.Contains(resp.Message, "Domain localhost blocked") {
+	if !strings.Contains(resp.Message, "Domain 198.51.100.1 blocked") {
 		t.Errorf("unexpected message: %s", resp.Message)
 	}
 
@@ -104,11 +104,11 @@ func TestIntegration_BlockAndStatus(t *testing.T) {
 	if len(resp.Blocks) != 1 {
 		t.Fatalf("expected 1 block, got %d", len(resp.Blocks))
 	}
-	if resp.Blocks[0].Domain != "localhost" {
-		t.Errorf("expected localhost, got %s", resp.Blocks[0].Domain)
+	if resp.Blocks[0].Domain != "198.51.100.1" {
+		t.Errorf("expected 198.51.100.1, got %s", resp.Blocks[0].Domain)
 	}
 	if len(resp.Blocks[0].ResolvedIPs) == 0 {
-		t.Error("expected resolved IPs for localhost")
+		t.Error("expected resolved IPs for 198.51.100.1")
 	}
 }
 
@@ -190,8 +190,8 @@ func TestIntegration_DuplicateBlock(t *testing.T) {
 		t.Errorf("extend should sum 30m to the 1h expiry, got remaining: %v", remaining)
 	}
 
-	// --replace: reinicia a janela a partir de agora (≈45m), descartando o
-	// bloqueio anterior.
+	// --replace com duração MENOR (45m < ~1h30m) deve ser recusado para
+	// impedir quebra/redução de bloqueio ativo.
 	resp, err = client.Send(Request{
 		Action:   "block",
 		Domain:   "localhost",
@@ -199,10 +199,24 @@ func TestIntegration_DuplicateBlock(t *testing.T) {
 		Replace:  true,
 	})
 	if err != nil {
+		t.Fatalf("replace shorten call: %v", err)
+	}
+	if resp.Success {
+		t.Fatalf("replace with shorter duration must be rejected, got success: %s", resp.Message)
+	}
+
+	// --replace com duração MAIOR (3h > ~1h30m) deve funcionar.
+	resp, err = client.Send(Request{
+		Action:   "block",
+		Domain:   "localhost",
+		Duration: "3h",
+		Replace:  true,
+	})
+	if err != nil {
 		t.Fatalf("replace block: %v", err)
 	}
 	if !resp.Success {
-		t.Fatalf("replace should succeed: %s", resp.Message)
+		t.Fatalf("replace with longer duration should succeed: %s", resp.Message)
 	}
 
 	resp, err = client.Send(Request{Action: "status"})
@@ -213,8 +227,8 @@ func TestIntegration_DuplicateBlock(t *testing.T) {
 		t.Fatalf("expected 1 block, got %d", len(resp.Blocks))
 	}
 	remaining = time.Until(resp.Blocks[0].ExpiresAt)
-	if remaining < 40*time.Minute || remaining > 50*time.Minute {
-		t.Errorf("replace should restart the window (~45m), got remaining: %v", remaining)
+	if remaining < 175*time.Minute || remaining > 185*time.Minute {
+		t.Errorf("replace should extend the window (~3h), got remaining: %v", remaining)
 	}
 }
 
@@ -441,13 +455,13 @@ func TestIntegration_StatusResponseStructure(t *testing.T) {
 
 	client.Send(Request{
 		Action:   "block",
-		Domain:   "127.0.0.1",
+		Domain:   "198.51.100.1",
 		Duration: "3h",
 	})
 
 	client.Send(Request{
 		Action:   "block",
-		Domain:   "localhost",
+		Domain:   "203.0.113.1",
 		Duration: "1h",
 	})
 

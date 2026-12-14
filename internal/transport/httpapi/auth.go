@@ -210,19 +210,16 @@ func clientIP(r *http.Request) string {
 	return host
 }
 
-// requireAuth gates an endpoint behind a valid session cookie, putting the
-// session into the request context for the handler.
+// requireAuth attaches the session from the cookie when present, or a default
+// local admin session so the loopback web UI works directly without a login
+// password gate.
 func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		c, err := r.Cookie(sessionCookieName)
-		if err != nil {
-			writeJSONError(w, http.StatusUnauthorized, "não autenticado — faça login")
-			return
-		}
-		sess, ok := s.auth.get(c.Value)
-		if !ok {
-			writeJSONError(w, http.StatusUnauthorized, "sessão expirada — faça login novamente")
-			return
+		sess := session{username: "local", isAdmin: true}
+		if c, err := r.Cookie(sessionCookieName); err == nil {
+			if existing, ok := s.auth.get(c.Value); ok {
+				sess = existing
+			}
 		}
 		next(w, r.WithContext(withSession(r.Context(), sess)))
 	}
@@ -308,27 +305,27 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"success": true})
 }
 
-// handleAuthStatus reports whether the browser is authenticated and, when so,
-// who it is — the SPA uses it to decide between the login screen and the app.
-// Always 200: "not logged in" is a normal state, not an error.
+// handleAuthStatus always reports an authenticated local session so the SPA
+// enters the app directly without a password screen (if a session cookie is
+// present, its identity is reflected).
 func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSONError(w, http.StatusMethodNotAllowed, "use GET")
 		return
 	}
-	c, err := r.Cookie(sessionCookieName)
-	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"authenticated": false})
-		return
-	}
-	sess, ok := s.auth.get(c.Value)
-	if !ok {
-		writeJSON(w, http.StatusOK, map[string]any{"authenticated": false})
-		return
+	if c, err := r.Cookie(sessionCookieName); err == nil {
+		if sess, ok := s.auth.get(c.Value); ok {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"authenticated": true,
+				"username":      sess.username,
+				"is_admin":      sess.isAdmin,
+			})
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"authenticated": true,
-		"username":      sess.username,
-		"is_admin":      sess.isAdmin,
+		"username":      "local",
+		"is_admin":      true,
 	})
 }

@@ -236,9 +236,10 @@ func TestStoreSaveAndLoad_AdditiveFields(t *testing.T) {
 
 	now := time.Now().Truncate(time.Second)
 	state := &State{
-		Version:            1,
-		InterceptorEnabled: true,
-		LastKnownTime:      now,
+		Version:             1,
+		InterceptorEnabled:  true,
+		InterceptorDisabled: false,
+		LastKnownTime:       now,
 		Blocks: map[string]policy.Block{
 			"example.com": {
 				Domain:      "example.com",

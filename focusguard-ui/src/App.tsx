@@ -6,14 +6,12 @@ import {
   Folder,
   History,
   Lock,
-  LogOut,
   Menu,
   Settings,
   Shield,
   ShieldCheck,
   Timer,
   TriangleAlert,
-  UserRound,
 } from "lucide-react";
 import { Agenda } from "./screens/Agenda";
 import { Apps } from "./screens/Apps";
@@ -24,7 +22,6 @@ import { Estatisticas } from "./screens/Estatisticas";
 import { Pomodoro } from "./screens/Pomodoro";
 import { Presets } from "./screens/Presets";
 import { Seguranca } from "./screens/Seguranca";
-import { LoginScreen } from "./screens/Login";
 import { Badge } from "./components/ui/badge";
 import { Button } from "./components/ui/button";
 import { Separator } from "./components/ui/separator";
@@ -37,7 +34,7 @@ import {
 import { TooltipProvider } from "./components/ui/tooltip";
 import { Toaster } from "./components/ui/sonner";
 import { ThemeToggle } from "./components/theme-toggle";
-import { AppProvider, useAuth, useData, type Screen } from "./context";
+import { AppProvider, useData, type Screen } from "./context";
 import { cn } from "./lib/utils";
 
 const NAV: { id: Screen; label: string; icon: typeof Shield }[] = [
@@ -64,31 +61,10 @@ export function App() {
 }
 
 /**
- * Gate de autenticação: splash enquanto o cookie fg_session é checado, a tela
- * de login quando não há sessão, e a aplicação completa quando autenticado.
- * O focusguard-web serve a SPA sem exigir sessão — quem decide é este gate.
+ * Shell principal do aplicativo (acesso direto sem tela de login/senha).
  */
 function Shell() {
-  const { auth } = useAuth();
-
-  if (auth === null) {
-    return <SessionCheck />;
-  }
-  if (!auth.authenticated) {
-    return <LoginScreen />;
-  }
   return <MainShell />;
-}
-
-/** Splash curto: verifica se o browser já tem sessão válida. */
-function SessionCheck() {
-  return (
-    <div className="flex min-h-screen items-center justify-center bg-background">
-      <div className="grid size-12 animate-pulse place-items-center rounded-xl bg-primary text-primary-foreground">
-        <ShieldCheck className="size-6" />
-      </div>
-    </div>
-  );
 }
 
 function MainShell() {
@@ -145,8 +121,6 @@ function SidebarContent({
   onNavigate: (s: Screen) => void;
 }) {
   const { status } = useData();
-  const { auth } = useAuth();
-  const username = auth?.username;
 
   return (
     <>
@@ -199,15 +173,6 @@ function SidebarContent({
       </nav>
 
       <div className="border-t border-sidebar-border px-5 py-4">
-        {username && (
-          <div className="mb-2 flex items-center gap-2 text-xs">
-            <span className="flex min-w-0 items-center gap-1.5 font-medium text-sidebar-foreground">
-              <UserRound className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="truncate">{username}</span>
-            </span>
-            <LogoutButton className="ml-auto" />
-          </div>
-        )}
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <Badge variant="secondary" className="font-mono">
             {status?.current_version ? `v${status.current_version}` : "—"}
@@ -267,33 +232,8 @@ function MobileHeader({
       <div className="ml-auto flex items-center gap-1">
         <ThemeToggle />
         <DaemonStatus pill />
-        <LogoutButton />
       </div>
     </header>
-  );
-}
-
-/** Botão de sair: invalida a sessão e devolve o usuário à tela de login. */
-function LogoutButton({ className }: { className?: string }) {
-  const { logout } = useAuth();
-  const [busy, setBusy] = useState(false);
-
-  return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      type="button"
-      aria-label="Sair"
-      title="Sair"
-      disabled={busy}
-      onClick={() => {
-        setBusy(true);
-        void logout().finally(() => setBusy(false));
-      }}
-      className={cn("text-muted-foreground", busy && "opacity-60", className)}
-    >
-      <LogOut className={cn(busy && "animate-pulse")} />
-    </Button>
   );
 }
 

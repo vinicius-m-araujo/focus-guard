@@ -29,6 +29,13 @@ const DURATIONS = [
   { label: "8 h", value: "8h" },
 ];
 
+function parseDurationMs(value: string): number {
+  const m = value.trim().match(/^(\d+)([hm])$/);
+  if (!m) return 0;
+  const amount = Number(m[1]);
+  return m[2] === "h" ? amount * 3_600_000 : amount * 60_000;
+}
+
 // ConflictState guarda o domínio que o daemon recusou com Conflict:true, para
 // o dialog "somar/substituir" poder reenviar com o domínio congelado (mesmo se
 // o usuário editar o input enquanto o dialog está aberto).
@@ -324,8 +331,11 @@ export function Bloquear() {
             <DialogTitle>Já está bloqueado</DialogTitle>
             <DialogDescription>
               {conflict?.domain} já está bloqueado
-              {conflict?.expires ? <> até {formatClock(conflict.expires)}</> : null}. O
-              que você quer fazer?
+              {conflict?.expires ? <> até {formatClock(conflict.expires)}</> : null}.{" "}
+              {conflict?.expires &&
+              Date.now() + parseDurationMs(effectiveDuration) < Date.parse(conflict.expires)
+                ? "Não é possível diminuir um bloqueio ativo — você pode somar mais tempo."
+                : "O que você quer fazer?"}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -336,7 +346,16 @@ export function Bloquear() {
             >
               Cancelar
             </Button>
-            <Button variant="secondary" disabled={busy} onClick={() => void submit({ replace: true })}>
+            <Button
+              variant="secondary"
+              disabled={
+                busy ||
+                (Boolean(conflict?.expires) &&
+                  Date.now() + parseDurationMs(effectiveDuration) <
+                    Date.parse(conflict?.expires ?? ""))
+              }
+              onClick={() => void submit({ replace: true })}
+            >
               Substituir
             </Button>
             <Button disabled={busy} onClick={() => void submit({ extend: true })}>

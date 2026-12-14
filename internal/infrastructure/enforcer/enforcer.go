@@ -188,17 +188,32 @@ func dedupeIPs(ips []string) []string {
 	return result
 }
 
-// validateIPs returns the canonical form of every valid IP in ips, dropping
-// empty and invalid entries and de-duplicating. A non-IP value (e.g. a FQDN)
-// fed to netsh remoteip is rejected by Windows Firewall with "An IP address or
-// address keyword specified is not valid" and exits the batch with status 1 —
-// this is the last line of defense before any netsh invocation.
-func validateIPs(ips []string) []string {
+// isBlockableIP reports whether ip is a routable remote address safe and valid
+// to pass to Windows Firewall (`netsh advfirewall`). Loopback (127.0.0.0/8,
+// ::1), unspecified (0.0.0.0, ::), link-local, and multicast addresses are
+// rejected: hosts-file sinkholing causes net.LookupIP to return 127.0.0.1 / ::1
+// for already-blocked domains, which netsh rejects with "A specified IP address
+// or address keyword is not valid." (exit status 1).
+func isBlockableIP(p net.IP) bool {
+	if p == nil {
+		return false
+	}
+	return !p.IsLoopback() &&
+		!p.IsUnspecified() &&
+		!p.IsMulticast() &&
+		!p.IsLinkLocalUnicast() &&
+		!p.IsLinkLocalMulticast()
+}
+
+// FilterBlockableIPs returns the canonical form of every valid, routable IP in
+// ips, dropping empty, invalid, duplicate, loopback, unspecified, link-local,
+// and multicast addresses.
+func FilterBlockableIPs(ips []string) []string {
 	seen := make(map[string]struct{}, len(ips))
 	out := make([]string, 0, len(ips))
 	for _, ip := range ips {
 		p := net.ParseIP(strings.TrimSpace(ip))
-		if p == nil {
+		if !isBlockableIP(p) {
 			continue
 		}
 		canon := p.String()
@@ -209,6 +224,16 @@ func validateIPs(ips []string) []string {
 		out = append(out, canon)
 	}
 	return out
+}
+
+// validateIPs returns the canonical form of every valid, blockable IP in ips,
+// dropping empty, invalid, loopback, unspecified, link-local, and multicast
+// entries and de-duplicating. A non-IP or loopback/unspecified value fed to
+// netsh remoteip is rejected by Windows Firewall with "A specified IP address
+// or address keyword is not valid" and exits the batch with status 1 — this is
+// the last line of defense before any netsh invocation.
+func validateIPs(ips []string) []string {
+	return FilterBlockableIPs(ips)
 }
 
 // groupIPsByFamily splits IPs into IPv4 and IPv6 lists so each family can be
@@ -271,12 +296,8 @@ func buildNetshAddScript(ips []string) string {
 func expectedBlockedIPs(activeBlocks map[string][]string) map[string]bool {
 	expected := make(map[string]bool)
 	for _, ips := range activeBlocks {
-		for _, ip := range dedupeIPs(ips) {
-			parsed := net.ParseIP(ip)
-			if parsed == nil {
-				continue
-			}
-			expected[parsed.String()] = true
+		for _, ip := range FilterBlockableIPs(ips) {
+			expected[ip] = true
 		}
 	}
 	return expected

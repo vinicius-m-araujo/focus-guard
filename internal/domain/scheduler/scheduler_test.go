@@ -987,7 +987,12 @@ func TestScheduler_PeriodicIPRefresh(t *testing.T) {
 	sched, enf, st := setupTestScheduler(t)
 
 	now := time.Now().UTC().Round(time.Second)
-	domain := "localhost"
+	domain := "example.com"
+	origResolveCtx := resolveFuncCtx
+	resolveFuncCtx = func(_ context.Context, _ string) ([]string, error) {
+		return []string{"198.51.100.10"}, nil
+	}
+	t.Cleanup(func() { resolveFuncCtx = origResolveCtx })
 
 	initialState := &store.State{
 		Blocks: map[string]policy.Block{
@@ -1816,12 +1821,12 @@ func TestScheduler_SetOnChange_NotifiesOnMutation(t *testing.T) {
 		t.Fatalf("BlockDomains: %v", err)
 	}
 	// Ajuste de configuração do interceptor (visível no status) também avisa.
-	if err := sched.SetInterceptorEnabled(true); err != nil {
+	if err := sched.SetInterceptorEnabled(false); err != nil {
 		t.Fatalf("SetInterceptorEnabled: %v", err)
 	}
 	// Repetir o mesmo valor é no-op — não notifica (sem evento espúrio).
 	before := calls
-	if err := sched.SetInterceptorEnabled(true); err != nil {
+	if err := sched.SetInterceptorEnabled(false); err != nil {
 		t.Fatalf("SetInterceptorEnabled repetido: %v", err)
 	}
 	if before != calls {
@@ -1833,5 +1838,213 @@ func TestScheduler_SetOnChange_NotifiesOnMutation(t *testing.T) {
 	mu.Unlock()
 	if got < 4 {
 		t.Fatalf("SetOnChange chamado %d vezes, esperava >= 4 (Block/Extend/Batch/Interceptor)", got)
+	}
+}
+
+type blockFailingEnforcer struct {
+	*mockEnforcer
+	failOnBlock bool
+}
+
+func (e *blockFailingEnforcer) BlockDomain(domain string, ips []string) error {
+	if e.failOnBlock {
+		return errors.New("enforcer: failed to add firewall rule: exit status 1")
+	}
+	return e.mockEnforcer.BlockDomain(domain, ips)
+}
+
+func TestScheduler_Block_NeverShortensActiveBlock(t *testing.T) {
+	sched, _, st := setupTestScheduler(t)
+	origResolve := resolveFunc
+	resolveFunc = func(string) ([]string, error) { return []string{"1.2.3.4"}, nil }
+	t.Cleanup(func() { resolveFunc = origResolve })
+
+	initial, err := sched.Block("example.com", 2*time.Hour)
+	if err != nil {
+		t.Fatalf("initial Block: %v", err)
+	}
+
+	if _, err := sched.Block("example.com", 10*time.Minute); err == nil {
+		t.Fatal("expected Block with shorter duration on active domain to fail")
+	}
+
+	got := sched.ActiveBlock("example.com")
+	if got == nil {
+		t.Fatal("active block disappeared after rejected shorten")
+	}
+	if !got.ExpiresAt.Equal(initial.ExpiresAt) {
+		t.Errorf("ExpiresAt = %v, want preserved %v", got.ExpiresAt, initial.ExpiresAt)
+	}
+	state, _ := st.Load()
+	if diskBlk, ok := state.Blocks["example.com"]; !ok || !diskBlk.ExpiresAt.Equal(initial.ExpiresAt) {
+		t.Errorf("disk state altered after rejected shorten: %+v", state.Blocks)
+	}
+}
+
+func TestScheduler_Block_FailurePreservesExistingBlock(t *testing.T) {
+	tempDir := t.TempDir()
+	st, err := store.NewStore(filepath.Join(tempDir, "state.json"))
+	if err != nil {
+		t.Fatalf("store: %v", err)
+	}
+	enf := &blockFailingEnforcer{mockEnforcer: newMockEnforcer()}
+	sched := NewScheduler(st, enf)
+
+	origResolve := resolveFunc
+	resolveFunc = func(string) ([]string, error) { return []string{"1.2.3.4"}, nil }
+	t.Cleanup(func() { resolveFunc = origResolve })
+
+	initial, err := sched.Block("example.com", time.Hour)
+	if err != nil {
+		t.Fatalf("initial Block: %v", err)
+	}
+
+	enf.failOnBlock = true
+	if _, err := sched.Block("example.com", 2*time.Hour); err == nil {
+		t.Fatal("expected Block to fail when enforcer.BlockDomain fails")
+	}
+
+	got := sched.ActiveBlock("example.com")
+	if got == nil {
+		t.Fatal("existing active block was deleted on enforcer failure")
+	}
+	if !got.ExpiresAt.Equal(initial.ExpiresAt) {
+		t.Errorf("ExpiresAt = %v, want preserved %v", got.ExpiresAt, initial.ExpiresAt)
+	}
+	state, _ := st.Load()
+	if _, ok := state.Blocks["example.com"]; !ok {
+		t.Error("existing block was deleted from disk on enforcer failure")
+	}
+}
+
+func TestScheduler_BlockDomains_NeverShortensOrDeletesExistingBlock(t *testing.T) {
+	tempDir := t.TempDir()
+	st, err := store.NewStore(filepath.Join(tempDir, "state.json"))
+	if err != nil {
+		t.Fatalf("store: %v", err)
+	}
+	enf := newMockEnforcer()
+	sched := NewScheduler(st, enf)
+
+	origResolve := resolveFunc
+	resolveFunc = func(string) ([]string, error) { return []string{"1.2.3.4"}, nil }
+	t.Cleanup(func() { resolveFunc = origResolve })
+	stubResolveFuncCtx(t, map[string][]string{
+		"a.com":     {"127.0.0.1", "::1"},
+		"www.a.com": {"127.0.0.1", "::1"},
+		"b.com":     {"5.6.7.8"},
+		"www.b.com": {"5.6.7.8"},
+	})
+
+	initial, err := sched.Block("a.com", 2*time.Hour)
+	if err != nil {
+		t.Fatalf("initial Block: %v", err)
+	}
+	// Simula expiração do cache DNS para forçar re-resolução (retornando loopback do hosts).
+	sched.dns = &dnsCache{}
+
+	blocks, err := sched.BlockDomains([]string{"a.com", "b.com"}, 15*time.Minute)
+	if err != nil {
+		t.Fatalf("BlockDomains: %v", err)
+	}
+	if len(blocks) != 2 {
+		t.Fatalf("len(blocks) = %d, want 2", len(blocks))
+	}
+
+	gotA := sched.ActiveBlock("a.com")
+	if gotA == nil || gotA.ExpiresAt.Before(initial.ExpiresAt) {
+		t.Fatalf("a.com was shortened or deleted: %+v (initial %v)", gotA, initial.ExpiresAt)
+	}
+	if !slices.Contains(gotA.ResolvedIPs, "1.2.3.4") {
+		t.Errorf("a.com lost original resolved IP 1.2.3.4: %v", gotA.ResolvedIPs)
+	}
+	if slices.Contains(gotA.ResolvedIPs, "127.0.0.1") || slices.Contains(gotA.ResolvedIPs, "::1") {
+		t.Errorf("a.com must not store loopback IPs: %v", gotA.ResolvedIPs)
+	}
+
+	// Agora testa falha no Sync de um lote contendo domínio já ativo ("a.com") e novo ("c.com"):
+	// "a.com" deve permanecer ativo e intacto, enquanto "c.com" é revertido.
+	syncFailEnf := &syncFailingEnforcer{mockEnforcer: enf}
+	sched.enforcer = syncFailEnf
+	stubResolveFuncCtx(t, map[string][]string{
+		"a.com":     {"1.2.3.4"},
+		"www.a.com": {"1.2.3.4"},
+		"c.com":     {"9.9.9.9"},
+		"www.c.com": {"9.9.9.9"},
+	})
+	if _, err := sched.BlockDomains([]string{"a.com", "c.com"}, 3*time.Hour); err == nil {
+		t.Fatal("expected BlockDomains to fail on Sync failure")
+	}
+	if sched.ActiveBlock("a.com") == nil {
+		t.Fatal("pre-existing block a.com was deleted when BlockDomains Sync failed")
+	}
+	if sched.ActiveBlock("c.com") != nil {
+		t.Fatal("new block c.com should have been rolled back when BlockDomains Sync failed")
+	}
+}
+
+func TestScheduler_Block_FiltersLoopbackAndPreservesExistingIPs(t *testing.T) {
+	sched, enf, _ := setupTestScheduler(t)
+	origResolve := resolveFunc
+	t.Cleanup(func() { resolveFunc = origResolve })
+
+	resolveFunc = func(string) ([]string, error) { return []string{"1.2.3.4"}, nil }
+	if _, err := sched.Block("example.com", time.Hour); err != nil {
+		t.Fatalf("initial Block: %v", err)
+	}
+
+	// Expira cache e simula hosts file retornando apenas loopback.
+	sched.dns = &dnsCache{}
+	resolveFunc = func(string) ([]string, error) { return []string{"127.0.0.1", "::1"}, nil }
+
+	if _, err := sched.Block("example.com", 2*time.Hour); err != nil {
+		t.Fatalf("re-Block with loopback resolution: %v", err)
+	}
+	got := sched.ActiveBlock("example.com")
+	if got == nil {
+		t.Fatal("active block missing")
+	}
+	if !slices.Equal(got.ResolvedIPs, []string{"1.2.3.4"}) {
+		t.Errorf("ResolvedIPs = %v, want [1.2.3.4]", got.ResolvedIPs)
+	}
+	enf.mu.Lock()
+	passedIPs := enf.blockedDomains["example.com"]
+	enf.mu.Unlock()
+	if !slices.Equal(passedIPs, []string{"1.2.3.4"}) {
+		t.Errorf("enforcer received %v, want [1.2.3.4]", passedIPs)
+	}
+}
+
+func TestScheduler_InterceptorEnabledByDefault(t *testing.T) {
+	tempDir := t.TempDir()
+	dbPath := filepath.Join(tempDir, "state.json")
+	st, err := store.NewStore(dbPath)
+	if err != nil {
+		t.Fatalf("store: %v", err)
+	}
+	// Simula estado legado sem campos de interceptor.
+	if err := os.WriteFile(dbPath, []byte(`{"version":1,"blocks":{}}`), 0644); err != nil {
+		t.Fatalf("seed legacy state: %v", err)
+	}
+
+	sched := NewScheduler(st, newMockEnforcer())
+	if err := sched.Bootstrap(); err != nil {
+		t.Fatalf("Bootstrap: %v", err)
+	}
+	if !sched.InterceptorEnabled() {
+		t.Fatal("InterceptorEnabled should default to true when not explicitly disabled")
+	}
+
+	if err := sched.SetInterceptorEnabled(false); err != nil {
+		t.Fatalf("SetInterceptorEnabled(false): %v", err)
+	}
+
+	// Recarrega em novo Scheduler para provar persistência do opt-out explícito.
+	sched2 := NewScheduler(st, newMockEnforcer())
+	if err := sched2.Bootstrap(); err != nil {
+		t.Fatalf("Bootstrap 2: %v", err)
+	}
+	if sched2.InterceptorEnabled() {
+		t.Fatal("InterceptorEnabled should stay false after explicit opt-out")
 	}
 }

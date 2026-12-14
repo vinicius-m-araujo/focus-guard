@@ -27,9 +27,9 @@ type State struct {
 	// InterceptorEnabled persists whether the Focus Interceptor Page is active
 	// (Fase 3): when on, blocked hosts resolve to this machine and the daemon
 	// serves a page explaining the block (with a motivational phrase) instead
-	// of "connection refused". Additive field: off by default — the feature
-	// changes DNS/hosts answers, so it must be an explicit opt-in.
-	InterceptorEnabled bool `json:"interceptor_enabled,omitempty"`
+	// of "connection refused". Enabled by default unless InterceptorDisabled is set.
+	InterceptorEnabled  bool `json:"interceptor_enabled,omitempty"`
+	InterceptorDisabled bool `json:"interceptor_disabled,omitempty"`
 }
 
 type Store struct {

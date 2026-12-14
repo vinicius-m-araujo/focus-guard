@@ -496,6 +496,14 @@ func TestValidateIPs(t *testing.T) {
 		"example.com", // FQDN — nunca pode chegar ao remoteip
 		" 9.9.9.9 ",   // espaço — aceito e canonicalizado
 		"2606:4700:4700::1111",
+		"127.0.0.1",   // loopback IPv4 — rejeitado (hosts já aponta para localhost)
+		"::1",         // loopback IPv6 — rejeitado (netsh falha com IP inválido)
+		"0.0.0.0",     // unspecified IPv4 — rejeitado
+		"::",          // unspecified IPv6 — rejeitado
+		"169.254.1.1", // link-local IPv4 — rejeitado
+		"fe80::1",     // link-local IPv6 — rejeitado
+		"224.0.0.1",   // multicast IPv4 — rejeitado
+		"ff02::1",     // multicast IPv6 — rejeitado
 	})
 	want := []string{"1.1.1.1", "8.8.8.8", "9.9.9.9", "2606:4700:4700::1111"}
 	if !reflect.DeepEqual(got, want) {
@@ -503,9 +511,24 @@ func TestValidateIPs(t *testing.T) {
 	}
 }
 
+func TestFilterBlockableIPs(t *testing.T) {
+	got := FilterBlockableIPs([]string{
+		"127.0.0.1",
+		"::1",
+		"0.0.0.0",
+		"::",
+		"142.250.79.46",
+		"2800:3f0:4001:81f::200e",
+	})
+	want := []string{"142.250.79.46", "2800:3f0:4001:81f::200e"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("FilterBlockableIPs() = %v, want %v", got, want)
+	}
+}
+
 func TestExpectedBlockedIPs(t *testing.T) {
 	active := map[string][]string{
-		"a.com": {"1.1.1.1", "8.8.8.8", "", "1.1.1.1"}, // vazio e duplicata ignorados
+		"a.com": {"1.1.1.1", "8.8.8.8", "", "1.1.1.1", "127.0.0.1", "::1", "0.0.0.0"}, // vazio, duplicata e não-roteáveis ignorados
 		"b.com": {"2001:db8::1"},
 	}
 	got := expectedBlockedIPs(active)

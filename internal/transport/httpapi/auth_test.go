@@ -154,29 +154,30 @@ func TestLogout_InvalidatesSession(t *testing.T) {
 		t.Errorf("logout deveria expirar o cookie: %q", rec.Header().Get("Set-Cookie"))
 	}
 
-	// O mesmo cookie não autentica mais o /api/action.
+	// Sem exigir login, ações locais continuam funcionando diretamente.
 	after := doJSON(t, h, cookie, "POST", "/api/action", "application/json", `{"action":"status"}`, "127.0.0.1:48902")
-	if after.Code != http.StatusUnauthorized {
-		t.Fatalf("após logout: status = %d, want 401", after.Code)
+	if after.Code != http.StatusOK {
+		t.Fatalf("após logout: status = %d, want 200", after.Code)
 	}
 }
 
-func TestLogout_WithoutSession_Unauthorized(t *testing.T) {
+func TestLogout_WithoutSession_Succeeds(t *testing.T) {
 	_, h := newTestServer(&stubClient{}, uiFS())
 	rec := doJSON(t, h, nil, "POST", "/api/logout", "", "", "127.0.0.1:48902")
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401", rec.Code)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
 	}
 }
 
-func TestAuthStatus_NotAuthenticated(t *testing.T) {
+func TestAuthStatus_WithoutCookie_DefaultsAuthenticated(t *testing.T) {
 	_, h := newTestServer(&stubClient{}, uiFS())
 	rec := doJSON(t, h, nil, "GET", "/api/auth/status", "", "", "127.0.0.1:48902")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
 	}
-	if m := decodeResp(t, rec); m["authenticated"] != false {
-		t.Errorf("resposta = %v, want authenticated:false", m)
+	m := decodeResp(t, rec)
+	if m["authenticated"] != true || m["is_admin"] != true {
+		t.Errorf("resposta = %v, want authenticated:true and is_admin:true", m)
 	}
 }
 
@@ -193,16 +194,17 @@ func TestAuthStatus_Authenticated(t *testing.T) {
 	}
 }
 
-func TestAction_RequiresSession(t *testing.T) {
+func TestAction_WorksWithoutSessionCookie(t *testing.T) {
 	_, h := newTestServer(&stubClient{}, uiFS())
 	rec := doJSON(t, h, nil, "POST", "/api/action", "application/json", `{"action":"status"}`, "127.0.0.1:48902")
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401", rec.Code)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
 	}
 }
 
-// TestAction_ExpiredSession verifica que uma sessão vencida não autentica.
-func TestAction_ExpiredSession(t *testing.T) {
+// TestAction_ExpiredCookie_FallsBackToLocalSession verifica que um cookie
+// expirado cai no acesso local padrão em vez de travar o app com 401.
+func TestAction_ExpiredCookie_FallsBackToLocalSession(t *testing.T) {
 	srv := New(&stubClient{}, uiFS())
 	srv.auth = newAuthManager(-time.Minute, maxLoginFailures, loginLockout)
 	h := srv.Handler()
@@ -213,8 +215,8 @@ func TestAction_ExpiredSession(t *testing.T) {
 	}
 	cookie := &http.Cookie{Name: sessionCookieName, Value: token}
 	rec := doJSON(t, h, cookie, "POST", "/api/action", "application/json", `{"action":"status"}`, "127.0.0.1:48902")
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401 (sessão expirada)", rec.Code)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
 	}
 }
 

@@ -266,6 +266,25 @@ func TestBlockDomainLocked_RollbackCleansHosts(t *testing.T) {
 	}
 }
 
+func TestBlockDomainLocked_RollbackPreservesPreExistingHostsEntry(t *testing.T) {
+	e := newTestEnforcer(t)
+	if err := e.addHostEntry("example.com"); err != nil {
+		t.Fatalf("seed addHostEntry: %v", err)
+	}
+
+	stubFlushExec(t, &flushStub{err: errors.New("exit status 1")})
+
+	err := e.blockDomainLocked("example.com", []string{"1.1.1.1"})
+	if err == nil {
+		t.Fatal("expected blockDomainLocked to fail when netsh fails")
+	}
+
+	content := readRawHosts(t, e.hostsPath)
+	if !strings.Contains(content, "# FOCUSGUARD: example.com") {
+		t.Errorf("expected pre-existing hosts entry to be preserved on rollback, got:\n%s", content)
+	}
+}
+
 func TestBlockDoH_Windows(t *testing.T) {
 	e := newTestEnforcer(t)
 

@@ -184,4 +184,41 @@ describe("Bloquear - Criação de Preset Personalizado", () => {
     expect(screen.getByText("twitter.com")).toBeDefined();
     expect(screen.getByText("instagram.com")).toBeDefined();
   });
+
+  it("desabilita 'Substituir' no diálogo de conflito quando a duração escolhida diminuiria o bloqueio ativo", async () => {
+    const expiresLater = new Date(Date.now() + 2 * 3_600_000).toISOString();
+    mockBlock.mockResolvedValue({
+      success: false,
+      conflict: true,
+      conflict_block: { domain: "youtube.com", expires_at: expiresLater },
+      message: "Domínio já bloqueado",
+    });
+
+    await act(async () => {
+      render(<Bloquear />);
+    });
+
+    const domainTab = screen.getByRole("tab", { name: /domínio específico/i });
+    await act(async () => {
+      fireEvent.pointerDown(domainTab, { button: 0 });
+      fireEvent.mouseDown(domainTab, { button: 0 });
+      fireEvent.click(domainTab);
+    });
+
+    await act(async () => {
+      fireEvent.change(screen.getByLabelText(/^domínio$/i), {
+        target: { value: "youtube.com" },
+      });
+    });
+
+    // Duração padrão é 1h, que é menor que expiresLater (2h)
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^bloquear$/i }));
+    });
+
+    const replaceBtn = screen.getByRole("button", { name: /^substituir$/i }) as HTMLButtonElement;
+    expect(replaceBtn.disabled).toBe(true);
+    const extendBtn = screen.getByRole("button", { name: /somar/i }) as HTMLButtonElement;
+    expect(extendBtn.disabled).toBe(false);
+  });
 });

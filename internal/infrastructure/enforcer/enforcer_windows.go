@@ -81,10 +81,12 @@ func (e *windowsEnforcer) BlockDomain(domain string, ips []string) error {
 }
 
 // blockDomainLocked applies a block while holding the lock. If the batched
-// firewall application fails, the whole operation is rolled back (host entry
-// plus every attempted rule) so the system never keeps a partial/zombie block.
+// firewall application fails, only a host entry newly added by this call is
+// rolled back — an already-active host entry is preserved so a failed re-block
+// never removes existing protection.
 func (e *windowsEnforcer) blockDomainLocked(domain string, ips []string) error {
-	if err := e.addHostEntry(domain); err != nil {
+	added, err := e.addHostEntryIfAbsent(domain)
+	if err != nil {
 		return fmt.Errorf("enforcer: failed to add host entry: %w", err)
 	}
 
@@ -93,7 +95,9 @@ func (e *windowsEnforcer) blockDomainLocked(domain string, ips []string) error {
 		for _, ip := range allIPs {
 			_ = e.removeFirewallRule(ip)
 		}
-		_ = e.removeHostEntry(domain)
+		if added {
+			_ = e.removeHostEntry(domain)
+		}
 		return fmt.Errorf("enforcer: failed to add firewall rule: %w", err)
 	}
 	return nil
@@ -372,26 +376,34 @@ func parseFocusGuardRuleNames(output []byte) map[string]bool {
 }
 
 func (e *windowsEnforcer) addHostEntry(domain string) error {
+	_, err := e.addHostEntryIfAbsent(domain)
+	return err
+}
+
+func (e *windowsEnforcer) addHostEntryIfAbsent(domain string) (bool, error) {
 	domain, err := sanitizeDomain(domain)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	lines, err := e.readHostsLines()
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	marker := fmt.Sprintf("# FOCUSGUARD: %s", domain)
 	for _, line := range lines {
 		if strings.Contains(line, marker) {
-			return nil
+			return false, nil
 		}
 	}
 
 	lines = append(lines, hostEntryLines(domain)...)
 
-	return e.writeHostsLines(lines)
+	if err := e.writeHostsLines(lines); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (e *windowsEnforcer) removeHostEntry(domain string) error {
