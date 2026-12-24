@@ -36,7 +36,6 @@ icon:
 winres:
 	cd cmd/focusguard-daemon && go-winres make --in ../../packaging/versioninfo-daemon.json --arch amd64,arm64
 	cd cmd/focusguard && go-winres make --in versioninfo.json --arch amd64,arm64
-	cd cmd/focusguard-tray && go-winres make --in versioninfo.json --arch amd64,arm64
 	cd cmd/focusguard-watchdog && go-winres make --in versioninfo.json --arch amd64,arm64
 
 # hooks ativa os hooks versionados (.githooks/commit-msg): o commit-msg
@@ -61,7 +60,7 @@ build-web:
 		echo "⚠ Aviso: cmd/focusguard-web/assets está vazio — a UI não será embutida no binário."; \
 		echo "  Rode 'make ui' antes (make ui && make build) para incluir a interface web."; \
 	fi
-	$(GO) build -o $(BIN_DIR)/focusguard-web$(EXE) ./cmd/focusguard-web
+	$(GO) build -ldflags "-H windowsgui" -o $(BIN_DIR)/focusguard-web$(EXE) ./cmd/focusguard-web
 
 # ui compila o frontend (React + Vite) e copia o dist para dentro de
 # cmd/focusguard-web/assets, onde o go:embed o embute no binário. Rode antes

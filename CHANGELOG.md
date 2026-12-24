@@ -7,6 +7,17 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ## [Não publicado]
 
+## [0.29.0] - 2026-12-24
+
+### 🪟 Instalador MSI, Interface Nativa Sem Terminal & Remoção do Tray
+
+- **Correção do erro `focusguard-tray.exe` não encontrado no MSI** —
+  corrigido `scripts/msi/product.wxs` para agendar hooks `install` com `execute="immediate"` em `After="InstallFinalize"` (em vez de `After="InstallServices"`), garantindo que os arquivos já estejam gravados em disco antes de qualquer execução imediata.
+- **Abertura da interface sem janela de terminal** —
+  `focusguard-web.exe` passa a ser compilado com `-H windowsgui` em `scripts/build-msi.sh`, `.goreleaser.yaml`, `Makefile` e `scripts/validate-windows.ps1`, e o atalho do Desktop (MSI e `install-daemon.ps1`) passa a apontar diretamente para `focusguard-web.exe`. Também adicionado `HideWindow: true` em `killStaleWebServer()` no CLI.
+- **Remoção do `focusguard-tray`** —
+  removidos `cmd/focusguard-tray/`, `internal/system/tray/`, comandos `install-tray`/`uninstall-tray`, registro `HKCU\...\Run\FocusGuardTray`, hooks de tray do MSI e referências em `autostart`, `doctor`, `daemon`, `install-daemon.ps1`, `build-msi.sh`, `.goreleaser.yaml`, `Makefile` e `validate-windows.ps1`. O `scripts/verifyicon/main.go` passa a verificar o ícone embutido diretamente em `bin/focusguard.exe`.
+
 ## [0.28.1] - 2026-12-14
 
 ### 🔒 Segurança, Toolchain & Protocolo de CI

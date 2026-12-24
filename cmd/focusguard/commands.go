@@ -181,7 +181,7 @@ var commands = map[string]Command{
 		Name: "install",
 		Run:  func(_ *ipc.Client, _ []string) { handleInstallCommand() },
 		Usage: []string{
-			"  focusguard install                 Instalar daemon + tray + watchdog",
+			"  focusguard install                 Instalar daemon + watchdog",
 		},
 	},
 	"uninstall": {
@@ -205,20 +205,6 @@ var commands = map[string]Command{
 			"  focusguard uninstall-watchdog       Remover watchdog externo",
 		},
 	},
-	"install-tray": {
-		Name: "install-tray",
-		Run:  func(_ *ipc.Client, _ []string) { handleInstallTrayCommand() },
-		Usage: []string{
-			"  focusguard install-tray             Iniciar o tray com o Windows (HKCU Run)",
-		},
-	},
-	"uninstall-tray": {
-		Name: "uninstall-tray",
-		Run:  func(_ *ipc.Client, _ []string) { handleUninstallTrayCommand() },
-		Usage: []string{
-			"  focusguard uninstall-tray           Remover o tray da inicialização",
-		},
-	},
 }
 
 // missionCommand é o Command canônico da missão; o alias "missions" aponta o
@@ -237,5 +223,5 @@ var usageOrder = []string{
 	"block", "presets", "preset", "schedule", "apps", "interceptor", "ca-install", "ca-uninstall", "pomodoro",
 	"pomodoro-defaults", "mission", "pomodoro-stop", "stats", "report", "achievements",
 	"tamper-log", "goal", "status", "doctor", "metrics", "web", "update", "install", "uninstall",
-	"install-watchdog", "uninstall-watchdog", "install-tray", "uninstall-tray",
+	"install-watchdog", "uninstall-watchdog",
 }

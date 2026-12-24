@@ -589,221 +589,6 @@ func TestUninstallWatchdog_UnsupportedPlatform(t *testing.T) {
 	}
 }
 
-func TestInstallTray_CreatesRunKey(t *testing.T) {
-	var captured []struct {
-		name string
-		args []string
-	}
-
-	origCmd := execCommand
-	execCommand = func(name string, args ...string) cmdRunner {
-		captured = append(captured, struct {
-			name string
-			args []string
-		}{name: name, args: args})
-		return &fakeCmd{
-			fn: func() ([]byte, error) {
-				return []byte("success"), nil
-			},
-		}
-	}
-	defer func() { execCommand = origCmd }()
-
-	origGoos := goos
-	goos = "windows"
-	defer func() { goos = origGoos }()
-
-	exePath := `C:\Program Files\FocusGuard\focusguard-tray.exe`
-	err := InstallTray(exePath)
-	if err != nil {
-		t.Fatalf("InstallTray returned error: %v", err)
-	}
-
-	if len(captured) != 1 {
-		t.Fatalf("expected 1 reg command, got %d", len(captured))
-	}
-	cmd := captured[0]
-	if cmd.name != "reg" {
-		t.Errorf("expected reg, got %q", cmd.name)
-	}
-	joined := strings.Join(cmd.args, " ")
-	for _, want := range []string{
-		"add",
-		`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`,
-		"/v", "FocusGuardTray",
-		"/t", "REG_SZ",
-		"/d", `"` + exePath + `"`,
-		"/f",
-	} {
-		if !strings.Contains(joined, want) {
-			t.Errorf("expected %q in args, got %v", want, cmd.args)
-		}
-	}
-	// O valor do Run key precisa de aspas por causa do espaço em "Program Files"
-	// — sem elas o Windows tenta executar "C:\Program" e o tray não inicia.
-	if !strings.Contains(joined, `"`+exePath+`"`) {
-		t.Errorf("Run key value must be quoted (path has spaces), got args %v", cmd.args)
-	}
-}
-
-func TestInstallTray_InvalidPath(t *testing.T) {
-	origGoos := goos
-	goos = "windows"
-	defer func() { goos = origGoos }()
-
-	err := InstallTray("")
-	if err == nil {
-		t.Fatal("expected error for empty path")
-	}
-}
-
-func TestInstallTray_UnsupportedPlatform(t *testing.T) {
-	origGoos := goos
-	goos = "linux"
-	defer func() { goos = origGoos }()
-
-	err := InstallTray("/usr/local/bin/focusguard-tray")
-	if err == nil || !strings.Contains(err.Error(), "exclusivo do Windows") {
-		t.Fatalf("expected unsupported platform error on linux, got: %v", err)
-	}
-}
-
-func TestUninstallTray_RemovesRunKey(t *testing.T) {
-	var captured []struct {
-		name string
-		args []string
-	}
-
-	origCmd := execCommand
-	execCommand = func(name string, args ...string) cmdRunner {
-		captured = append(captured, struct {
-			name string
-			args []string
-		}{name: name, args: args})
-		return &fakeCmd{
-			fn: func() ([]byte, error) {
-				return []byte("success"), nil
-			},
-		}
-	}
-	defer func() { execCommand = origCmd }()
-
-	origGoos := goos
-	goos = "windows"
-	defer func() { goos = origGoos }()
-
-	if err := UninstallTray(); err != nil {
-		t.Fatalf("UninstallTray returned error: %v", err)
-	}
-	if len(captured) != 1 {
-		t.Fatalf("expected 1 reg command, got %d", len(captured))
-	}
-	joined := strings.Join(captured[0].args, " ")
-	if captured[0].name != "reg" || !strings.Contains(joined, "delete") || !strings.Contains(joined, "FocusGuardTray") {
-		t.Errorf("expected reg delete of FocusGuardTray, got %v", captured[0].args)
-	}
-}
-
-func TestUninstallTray_NotInstalledIsIdempotent(t *testing.T) {
-	origCmd := execCommand
-	execCommand = func(name string, args ...string) cmdRunner {
-		return &fakeCmd{
-			fn: func() ([]byte, error) {
-				return []byte("ERROR: The system was unable to find the specified registry key or value."), errors.New("exit status 1")
-			},
-		}
-	}
-	defer func() { execCommand = origCmd }()
-
-	origGoos := goos
-	goos = "windows"
-	defer func() { goos = origGoos }()
-
-	if err := UninstallTray(); err != nil {
-		t.Fatalf("uninstall should be idempotent when value is missing (exit 1), got: %v", err)
-	}
-}
-
-func TestUninstallTray_UnsupportedPlatform(t *testing.T) {
-	origGoos := goos
-	goos = "darwin"
-	defer func() { goos = origGoos }()
-
-	err := UninstallTray()
-	if err == nil || !strings.Contains(err.Error(), "exclusivo do Windows") {
-		t.Fatalf("expected unsupported platform error on darwin, got: %v", err)
-	}
-}
-
-func TestIsTrayInstalled_DetectsExisting(t *testing.T) {
-	origCmd := execCommand
-	execCommand = func(name string, args ...string) cmdRunner {
-		return &fakeCmd{
-			fn: func() ([]byte, error) {
-				return []byte(`    FocusGuardTray    REG_SZ    C:\focusguard-tray.exe`), nil
-			},
-		}
-	}
-	defer func() { execCommand = origCmd }()
-
-	origGoos := goos
-	goos = "windows"
-	defer func() { goos = origGoos }()
-
-	installed, err := IsTrayInstalled()
-	if err != nil {
-		t.Fatalf("IsTrayInstalled returned error: %v", err)
-	}
-	if !installed {
-		t.Error("expected installed=true when reg query succeeds")
-	}
-}
-
-func TestIsTrayInstalled_NotInstalled(t *testing.T) {
-	origCmd := execCommand
-	execCommand = func(name string, args ...string) cmdRunner {
-		return &fakeCmd{
-			fn: func() ([]byte, error) {
-				return []byte("ERROR: The system was unable to find the specified registry key or value."), errors.New("exit status 1")
-			},
-		}
-	}
-	defer func() { execCommand = origCmd }()
-
-	origGoos := goos
-	goos = "windows"
-	defer func() { goos = origGoos }()
-
-	installed, err := IsTrayInstalled()
-	if err != nil {
-		t.Fatalf("IsTrayInstalled returned error: %v", err)
-	}
-	if installed {
-		t.Error("expected installed=false when value is missing")
-	}
-}
-
-func TestIsTrayInstalled_OtherError(t *testing.T) {
-	origCmd := execCommand
-	execCommand = func(name string, args ...string) cmdRunner {
-		return &fakeCmd{
-			fn: func() ([]byte, error) {
-				return []byte("ERROR: Access denied"), errors.New("exit status 5")
-			},
-		}
-	}
-	defer func() { execCommand = origCmd }()
-
-	origGoos := goos
-	goos = "windows"
-	defer func() { goos = origGoos }()
-
-	_, err := IsTrayInstalled()
-	if err == nil {
-		t.Fatal("expected error when reg query fails with access denied")
-	}
-}
-
 func TestInstallDir_Windows(t *testing.T) {
 	origGoos := goos
 	goos = "windows"
@@ -849,7 +634,7 @@ func TestInstallBinaries_CopiesExistingBinaries(t *testing.T) {
 	t.Setenv("ProgramFiles", base)
 	src := t.TempDir()
 
-	present := []string{"focusguard.exe", "focusguard-daemon.exe", "focusguard-tray.exe"}
+	present := []string{"focusguard.exe", "focusguard-daemon.exe", "focusguard-web.exe"}
 	for _, name := range present {
 		if err := os.WriteFile(filepath.Join(src, name), []byte("bin-"+name), 0644); err != nil {
 			t.Fatal(err)
@@ -1186,8 +971,8 @@ func TestEnsureInInstallDir_CopiesWhenInstalled(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	src := filepath.Join(t.TempDir(), "focusguard-tray.exe")
-	if err := os.WriteFile(src, []byte("tray"), 0644); err != nil {
+	src := filepath.Join(t.TempDir(), "focusguard-web.exe")
+	if err := os.WriteFile(src, []byte("web"), 0644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1195,7 +980,7 @@ func TestEnsureInInstallDir_CopiesWhenInstalled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EnsureInInstallDir returned error: %v", err)
 	}
-	want := filepath.Join(installDir, "focusguard-tray.exe")
+	want := filepath.Join(installDir, "focusguard-web.exe")
 	if got != want {
 		t.Errorf("expected %q, got %q", want, got)
 	}
@@ -1203,8 +988,8 @@ func TestEnsureInInstallDir_CopiesWhenInstalled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected copied binary: %v", err)
 	}
-	if string(data) != "tray" {
-		t.Errorf("expected content 'tray', got %q", string(data))
+	if string(data) != "web" {
+		t.Errorf("expected content 'web', got %q", string(data))
 	}
 }
 
@@ -1223,25 +1008,25 @@ func TestEnsureInInstallDir_AlreadyInstalledIsNoOp(t *testing.T) {
 	if err := os.MkdirAll(installDir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	tray := filepath.Join(installDir, "focusguard-tray.exe")
-	if err := os.WriteFile(tray, []byte("tray-installed"), 0644); err != nil {
+	web := filepath.Join(installDir, "focusguard-web.exe")
+	if err := os.WriteFile(web, []byte("web-installed"), 0644); err != nil {
 		t.Fatal(err)
 	}
 
-	got, err := EnsureInInstallDir(tray)
+	got, err := EnsureInInstallDir(web)
 	if err != nil {
 		t.Fatalf("EnsureInInstallDir returned error: %v", err)
 	}
-	if got != tray {
-		t.Errorf("expected the same canonical path %q, got %q", tray, got)
+	if got != web {
+		t.Errorf("expected the same canonical path %q, got %q", web, got)
 	}
 	// O binário não pode ser corrompido por um self-copy (os.Create truncaria).
-	data, err := os.ReadFile(tray)
+	data, err := os.ReadFile(web)
 	if err != nil {
-		t.Fatalf("read tray: %v", err)
+		t.Fatalf("read web: %v", err)
 	}
-	if string(data) != "tray-installed" {
-		t.Errorf("tray content = %q, want original (no self-copy)", data)
+	if string(data) != "web-installed" {
+		t.Errorf("web content = %q, want original (no self-copy)", data)
 	}
 }
 

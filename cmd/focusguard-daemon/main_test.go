@@ -803,7 +803,6 @@ func TestSiblingBinaries_ReturnsAllFocusGuardBinaries(t *testing.T) {
 		// falhar, nada mais foi trocado e o fallback move-on-reboot dispara.
 		"/usr/local/bin/focusguard-daemon",
 		"/usr/local/bin/focusguard",
-		"/usr/local/bin/focusguard-tray",
 		"/usr/local/bin/focusguard-watchdog",
 		"/usr/local/bin/focusguard-web",
 	}
@@ -841,7 +840,6 @@ func TestDaemonUpdater_Check_Apply_AllBinaries(t *testing.T) {
 		binaries: []string{
 			filepath.Join(dir, "focusguard"),
 			filepath.Join(dir, "focusguard-daemon"),
-			filepath.Join(dir, "focusguard-tray"),
 			filepath.Join(dir, "focusguard-watchdog"),
 		},
 	}

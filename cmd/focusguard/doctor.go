@@ -418,7 +418,7 @@ func checkVersions(env doctorEnv) doctorResult {
 	}
 	ext := filepath.Ext(os.Args[0])
 	var missing []string
-	for _, n := range []string{"focusguard-daemon", "focusguard-tray", "focusguard-watchdog", "focusguard-web"} {
+	for _, n := range []string{"focusguard-daemon", "focusguard-watchdog", "focusguard-web"} {
 		if _, err := os.Stat(filepath.Join(dir, n+ext)); err != nil {
 			missing = append(missing, n+ext)
 		}

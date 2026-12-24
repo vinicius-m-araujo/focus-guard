@@ -10,9 +10,8 @@
 |---|---|---|
 | `cmd/focusguard/` | CLI (no args launches `focusguard-web` / browser UI). One file per command + table in `commands.go`. | `versioninfo.json` (icon only, **no admin manifest**) |
 | `cmd/focusguard-daemon/` | Privileged Windows Service (`FocusGuard` under `LocalSystem`), owns scheduler, enforcer, watchers, and `:80`/`:443` interceptor. | `packaging/versioninfo-daemon.json` + **`requireAdministrator`** manifest |
-| `cmd/focusguard-tray/` | Unelevated user tray companion (notifications, quick blocks, HKCU autostart). | `versioninfo.json` (**icon only — NEVER admin manifest**) |
 | `cmd/focusguard-watchdog/` | External health-check & Smart Recovery Windows service (`FocusGuardWatchdog`). | `versioninfo.json` (icon + version, **no admin manifest**) |
-| `cmd/focusguard-web/` | Unelevated HTTP server + native WebView2 window (`-headless` fallback) embedding React UI via `go:embed all:assets`. | **No admin manifest** — never elevate |
+| `cmd/focusguard-web/` | Unelevated HTTP server + native WebView2 window (`-headless` fallback) embedding React UI via `go:embed all:assets`. Direct target of the Desktop shortcut. | Compiled with `-H windowsgui` (no console window); **no admin manifest** — never elevate |
 | `cmd/focusguard-icon/` | Build-time pure-stdlib multi-size `.ico` and `.png` generator from `packaging/artwork/focusguard.png`. | — |
 
 ---
@@ -37,7 +36,7 @@
 
 ```powershell
 # Unprivileged local test suites:
-go test ./cmd/focusguard/... ./cmd/focusguard-icon/... ./cmd/focusguard-tray/... ./cmd/focusguard-watchdog/... ./cmd/focusguard-web/... -count=1
+go test ./cmd/focusguard/... ./cmd/focusguard-icon/... ./cmd/focusguard-watchdog/... ./cmd/focusguard-web/... -count=1
 
 # cmd/focusguard-daemon embeds a requireAdministrator .syso manifest:
 # In an unelevated local shell, compile tests without running:

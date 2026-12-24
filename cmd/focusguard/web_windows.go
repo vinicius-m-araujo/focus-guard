@@ -27,7 +27,9 @@ func spawnWebServer(path string) error {
 // spawn esbarra num bind em uso e morre em silêncio — o \"loop\" da edição
 // Server. \"Nenhum processo encontrado\" não é erro.
 func killStaleWebServer() error {
-	out, err := exec.Command("taskkill", "/f", "/im", "focusguard-web.exe").CombinedOutput()
+	cmd := exec.Command("taskkill", "/f", "/im", "focusguard-web.exe")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	out, err := cmd.CombinedOutput()
 	if err == nil {
 		return nil
 	}

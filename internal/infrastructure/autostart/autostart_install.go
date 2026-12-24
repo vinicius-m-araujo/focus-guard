@@ -16,7 +16,6 @@ const shortcutName = "FocusGuard.lnk"
 var binaryNames = []string{
 	"focusguard.exe",
 	"focusguard-daemon.exe",
-	"focusguard-tray.exe",
 	"focusguard-watchdog.exe",
 	"focusguard-web.exe",
 }

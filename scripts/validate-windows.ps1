@@ -67,12 +67,16 @@ Check 'Go vet' { Native go @('vet', './...') }
 Check 'Go tests and coverage' { Native go @('test', './...', '-count=1', '-timeout=120s', '-coverprofile=validation-results/coverage.out') }
 Check 'Windows executables' {
     New-Item -ItemType Directory -Path bin -Force | Out-Null
-    foreach ($binary in @('focusguard', 'focusguard-daemon', 'focusguard-web', 'focusguard-tray', 'focusguard-watchdog')) {
-        Native go @('build', '-o', "bin/$binary.exe", "./cmd/$binary")
+    foreach ($binary in @('focusguard', 'focusguard-daemon', 'focusguard-web', 'focusguard-watchdog')) {
+        if ($binary -eq 'focusguard-web') {
+            Native go @('build', '-ldflags', '-H windowsgui', '-o', "bin/$binary.exe", "./cmd/$binary")
+        } else {
+            Native go @('build', '-o', "bin/$binary.exe", "./cmd/$binary")
+        }
         if ($LASTEXITCODE -ne 0) { throw "Build failed: $binary" }
     }
 }
-Check 'Embedded tray icon' { Native go @('run', './scripts/verifyicon/main.go') }
+Check 'Embedded icon' { Native go @('run', './scripts/verifyicon/main.go') }
 Check 'Go dependency security audit' {
     Native go @('run', 'golang.org/x/vuln/cmd/govulncheck@v1.9.0', './...') |
         Tee-Object (Join-Path $reportDir 'govulncheck.txt')

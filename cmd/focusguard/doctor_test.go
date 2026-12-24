@@ -55,7 +55,7 @@ func healthyEnv(t *testing.T) doctorEnv {
 		t.Fatal(err)
 	}
 	ext := filepath.Ext(os.Args[0]) // .exe no Windows, "" no Linux — mesmo cálculo do checkVersions
-	for _, n := range []string{"focusguard-daemon", "focusguard-tray", "focusguard-watchdog", "focusguard-web"} {
+	for _, n := range []string{"focusguard-daemon", "focusguard-watchdog", "focusguard-web"} {
 		if err := os.WriteFile(filepath.Join(binDir, n+ext), []byte("bin"), 0600); err != nil {
 			t.Fatal(err)
 		}

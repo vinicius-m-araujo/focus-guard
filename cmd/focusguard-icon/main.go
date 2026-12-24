@@ -33,7 +33,7 @@ func main() {
 	src := flag.String("src", "packaging/artwork/focusguard.png", "caminho do PNG de origem (artwork 1024px)")
 	icoOut := flag.String("ico", "packaging/focusguard.ico", "caminho do .ico multi-tamanho gerado")
 	pngOut := flag.String("png", "packaging/focusguard.png", "caminho do .png 256px gerado")
-	trayOut := flag.String("tray", "internal/system/tray/icon_source.png", "caminho do .png 32px do tray; vazio desativa")
+	trayOut := flag.String("tray", "", "opcional: caminho de saída para PNG 32px; vazio desativa")
 	sizesFlag := flag.String("sizes", "", "tamanhos do .ico separados por vírgula (default: 16,32,48,64,128,256)")
 	flag.Parse()
 

@@ -62,19 +62,6 @@ func handleInstallCommand() {
 		fmt.Printf("✔ Atalho 'FocusGuard' criado na área de trabalho (Todos os Usuários).\n")
 	}
 
-	// Registra o tray na inicialização automaticamente, como faria o comando
-	// install-tray (releases sempre incluem o tray; builds de dev podem não ter).
-	trayInstalled := filepath.Join(installDir, "focusguard-tray.exe")
-	if _, err := os.Stat(trayInstalled); err == nil {
-		if err := autostart.InstallTray(trayInstalled); err != nil {
-			fmt.Printf("⚠ Aviso: tray instalado, mas não foi possível registrar na inicialização: %v\n", err)
-		} else {
-			fmt.Printf("✔ Tray registrado para iniciar com o Windows (HKCU Run).\n")
-		}
-	} else if !os.IsNotExist(err) {
-		fmt.Printf("⚠ Aviso: não foi possível verificar o tray: %v\n", err)
-	}
-
 	// Instala o watchdog externo (Windows) automaticamente, como faria o
 	// comando install-watchdog (releases sempre incluem; builds de dev podem não).
 	watchdogInstalled := filepath.Join(installDir, "focusguard-watchdog.exe")
@@ -104,16 +91,13 @@ func handleUninstallCommand() {
 		fmt.Printf("Falha ao desinstalar: %v\n", err)
 		osExit(1)
 	}
-	// Remove o watchdog e o tray (instalados automaticamente pelo install)
+	// Remove o watchdog (instalado automaticamente pelo install)
 	// antes de limpar o diretório, para não deixar serviços órfãos.
 	if err := autostart.UninstallWatchdog(); err != nil {
 		fmt.Printf("⚠ Aviso: não foi possível remover o watchdog: %v\n", err)
 	}
 	if err := autostart.RemoveInstall(); err != nil {
 		fmt.Printf("⚠ Aviso: serviço removido, mas não foi possível limpar a instalação: %v\n", err)
-	}
-	if err := autostart.UninstallTray(); err != nil {
-		fmt.Printf("⚠ Aviso: não foi possível remover o tray da inicialização: %v\n", err)
 	}
 	fmt.Println("✔ Daemon removido da inicialização automática.")
 }
@@ -192,60 +176,4 @@ func handleUninstallWatchdogCommand() {
 		osExit(1)
 	}
 	fmt.Println("✔ Watchdog removido.")
-}
-
-func trayExePath() string {
-	exe, err := os.Executable()
-	if err != nil {
-		return ""
-	}
-	dir := filepath.Dir(exe)
-	ext := filepath.Ext(exe)
-	base := "focusguard-tray"
-	if ext != "" {
-		base += ext
-	}
-	return filepath.Join(dir, base)
-}
-
-func handleInstallTrayCommand() {
-	if runtime.GOOS != "windows" {
-		fmt.Println("Autostart do tray é exclusivo do Windows (chave Run HKCU).")
-		return
-	}
-
-	path := trayExePath()
-	if path == "" {
-		fmt.Println("Erro: Não foi possível determinar o caminho do tray.")
-		osExit(1)
-	}
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		fmt.Printf("Erro: Tray não encontrado em %s\n", path)
-		fmt.Println("Compile o tray primeiro: go build ./cmd/focusguard-tray")
-		osExit(1)
-	}
-
-	installed, err := autostart.EnsureInInstallDir(path)
-	if err != nil {
-		fmt.Printf("Falha ao copiar o tray para a instalação: %v\n", err)
-		osExit(1)
-	}
-	if err := autostart.InstallTray(installed); err != nil {
-		fmt.Printf("Falha ao registrar tray: %v\n", err)
-		osExit(1)
-	}
-	fmt.Println("✔ Tray registrado para iniciar com o Windows (HKCU Run).")
-}
-
-func handleUninstallTrayCommand() {
-	if runtime.GOOS != "windows" {
-		fmt.Println("Autostart do tray é exclusivo do Windows.")
-		return
-	}
-
-	if err := autostart.UninstallTray(); err != nil {
-		fmt.Printf("Falha ao remover registro do tray: %v\n", err)
-		osExit(1)
-	}
-	fmt.Println("✔ Tray removido da inicialização do Windows.")
 }

@@ -104,7 +104,7 @@ function Install-Daemon {
     }
     $srcDir = Split-Path -Parent $exe
     $copied = $false
-    foreach ($name in @("focusguard.exe", "focusguard-daemon.exe", "focusguard-watchdog.exe", "focusguard-tray.exe", "focusguard-web.exe")) {
+    foreach ($name in @("focusguard.exe", "focusguard-daemon.exe", "focusguard-watchdog.exe", "focusguard-web.exe")) {
         $src = Join-Path $srcDir $name
         if (Test-Path $src) {
             Copy-Item $src -Destination $InstallDir -Force
@@ -143,26 +143,11 @@ function Install-Daemon {
             Write-Host "[FocusGuard] ⚠ Serviço instalado. Inicie manualmente com: sc.exe start $ServiceName" -ForegroundColor Yellow
         }
 
-        # Registra o tray na inicialização automaticamente (HKCU Run), como o
-        # comando install-tray faria — o install do CLI faz o mesmo.
-        $trayExe = "$InstallDir\focusguard-tray.exe"
-        if (Test-Path $trayExe) {
-            # O caminho tem espaços (C:\Program Files\FocusGuard) — o valor do
-            # Run key precisa de aspas, senão o Windows tenta executar "C:\Program".
-            # (escape com backtick: \" não escapa aspas no PowerShell — só o backtick.)
-            $trayQuoted = '"' + $trayExe + '"'
-            reg add "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v FocusGuardTray /t REG_SZ /d $trayQuoted /f | Out-Null
-            if ($LASTEXITCODE -eq 0) {
-                Write-Host "[FocusGuard] ✔ Tray registrado para iniciar com o Windows (HKCU Run)." -ForegroundColor Green
-            } else {
-                Write-Host "[FocusGuard] ⚠ Falha ao registrar o tray na inicialização." -ForegroundColor Yellow
-            }
-        }
 
         # Configura exclusões no Windows Defender para evitar falsos positivos
         try {
             Add-MpPreference -ExclusionPath $InstallDir, $StateDir -ErrorAction SilentlyContinue
-            Add-MpPreference -ExclusionProcess "focusguard-daemon.exe", "focusguard.exe", "focusguard-tray.exe", "focusguard-watchdog.exe", "focusguard-web.exe" -ErrorAction SilentlyContinue
+            Add-MpPreference -ExclusionProcess "focusguard-daemon.exe", "focusguard.exe", "focusguard-watchdog.exe", "focusguard-web.exe" -ErrorAction SilentlyContinue
             Write-Host "[FocusGuard] ✔ Exclusões do Windows Defender configuradas." -ForegroundColor Green
         } catch {
             Write-Host "[FocusGuard] ⚠ Não foi possível configurar exclusões do Windows Defender (ignorado)." -ForegroundColor Gray
@@ -204,10 +189,6 @@ function Uninstall-Daemon {
         Write-Host "[FocusGuard] ✔ Watchdog removido." -ForegroundColor Green
     }
 
-    reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v FocusGuardTray /f 2>$null | Out-Null
-    if ($LASTEXITCODE -eq 0) {
-        Write-Host "[FocusGuard] ✔ Tray removido da inicialização (HKCU Run)." -ForegroundColor Green
-    }
 
     if (Test-Path $StateDir) {
         Write-Host "[FocusGuard] Diretório de estado preservado: $StateDir" -ForegroundColor Cyan
@@ -223,7 +204,7 @@ function Uninstall-Daemon {
 
     try {
         Remove-MpPreference -ExclusionPath $InstallDir, $StateDir -ErrorAction SilentlyContinue
-        Remove-MpPreference -ExclusionProcess "focusguard-daemon.exe", "focusguard.exe", "focusguard-tray.exe", "focusguard-watchdog.exe", "focusguard-web.exe" -ErrorAction SilentlyContinue
+        Remove-MpPreference -ExclusionProcess "focusguard-daemon.exe", "focusguard.exe", "focusguard-watchdog.exe", "focusguard-web.exe" -ErrorAction SilentlyContinue
     } catch {}
 }
 
@@ -277,11 +258,13 @@ function Install-DesktopShortcut {
     }
 
     try {
+        $webExe = Join-Path (Split-Path -Parent $cli) "focusguard-web.exe"
+        $target = if (Test-Path $webExe) { $webExe } else { $cli }
         $lnk = Join-Path $desktop "FocusGuard.lnk"
         $ws = New-Object -ComObject WScript.Shell
         $sc = $ws.CreateShortcut($lnk)
-        $sc.TargetPath = $cli
-        $sc.WorkingDirectory = Split-Path -Parent $cli
+        $sc.TargetPath = $target
+        $sc.WorkingDirectory = Split-Path -Parent $target
         $IconLocation = "$cli,0"
         if (Export-Icon -ExePath $cli -IcoPath "$InstallDir\focusguard.ico") {
             $IconLocation = "$InstallDir\focusguard.ico"

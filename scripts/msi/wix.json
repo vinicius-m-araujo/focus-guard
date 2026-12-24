@@ -35,9 +35,6 @@
       }
     },
     {
-      "path": "bin/focusguard-tray.exe"
-    },
-    {
       "path": "bin/focusguard-web.exe"
     }
   ],
@@ -69,21 +66,6 @@
       "execute": "deferred",
       "impersonate": "no",
       "return": "ignore"
-    },
-    {
-      "command": "taskkill.exe /f /im focusguard-tray.exe",
-      "when": "",
-      "execute": "immediate",
-      "impersonate": "yes",
-      "return": "ignore"
-    },
-    {
-      "command": "cmd.exe /c start \"\" \"[INSTALLDIR]focusguard-tray.exe\"",
-      "when": "install",
-      "condition": "NOT REMOVE",
-      "execute": "immediate",
-      "impersonate": "yes",
-      "return": "ignore"
     }
   ],
   "shortcuts": [
@@ -91,21 +73,9 @@
       "name": "FocusGuard",
       "description": "FocusGuard - bloqueio focado de distrações",
       "location": "desktop",
-      "target": "[#ApplicationFile1]",
+      "target": "[#ApplicationFile4]",
       "wdir": "INSTALLDIR",
       "icon": "packaging/focusguard.ico"
-    }
-  ],
-  "registries": [
-    {
-      "path": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-      "values": [
-        {
-          "name": "FocusGuardTray",
-          "type": "string",
-          "value": "&quot;[INSTALLDIR]focusguard-tray.exe&quot;"
-        }
-      ]
     }
   ]
 }

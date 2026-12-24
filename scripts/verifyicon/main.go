@@ -1,6 +1,6 @@
 //go:build ignore
 
-// VerifyIcon verifica se o ícone embutido num executável (bin/focusguard-tray.exe
+// VerifyIcon verifica se o ícone embutido num executável (bin/focusguard.exe
 // por padrão) corresponde ao packaging/focusguard.ico. Como o go-winres re-embute
 // o .ico com variações (ex.: reordena entradas ou re-encoda PNGs), a comparação
 // é semântica: mesmas dimensões por entrada e pixels idênticos por payload PNG.
@@ -16,7 +16,6 @@ import (
 	"image/png"
 	"os"
 
-	"focusguard/internal/system/tray"
 	"golang.org/x/sys/windows"
 )
 
@@ -32,13 +31,13 @@ type icoEntry struct {
 }
 
 func run() error {
-	mod, err := windows.LoadLibraryEx("bin/focusguard-tray.exe", 0, windows.LOAD_LIBRARY_AS_DATAFILE)
+	mod, err := windows.LoadLibraryEx("bin/focusguard.exe", 0, windows.LOAD_LIBRARY_AS_DATAFILE)
 	if err != nil {
 		return err
 	}
 	defer windows.FreeLibrary(mod)
 
-	got, err := tray.IconFromModule(mod)
+	got, err := iconFromModule(mod)
 	if err != nil {
 		return err
 	}
@@ -149,4 +148,83 @@ func sameRGBA(a, b interface {
 	r1, g1, b1, a1 := a.RGBA()
 	r2, g2, b2, a2 := b.RGBA()
 	return r1 == r2 && g1 == g2 && b1 == b2 && a1 == a2
+}
+
+// iconFromModule remonta o .ico do grupo de ícones embutido no módulo mod.
+func iconFromModule(mod windows.Handle) ([]byte, error) {
+	for id := uint16(1); id <= 32; id++ {
+		res, err := windows.FindResource(mod, windows.ResourceID(id), windows.RT_GROUP_ICON)
+		if err != nil {
+			continue
+		}
+		group, err := windows.LoadResourceData(mod, res)
+		if err != nil {
+			return nil, err
+		}
+		return icoFromGroupIcon(mod, group)
+	}
+	return nil, fmt.Errorf("nenhum grupo de ícones (RT_GROUP_ICON) encontrado nos IDs 1..32")
+}
+
+func icoFromGroupIcon(mod windows.Handle, group []byte) ([]byte, error) {
+	if len(group) < 6 {
+		return nil, fmt.Errorf("grupo de ícones pequeno demais: %d bytes", len(group))
+	}
+	count := int(binary.LittleEndian.Uint16(group[4:6]))
+	if count == 0 {
+		return nil, fmt.Errorf("grupo de ícones sem imagens")
+	}
+	type entry struct {
+		width, height, colorCount, reserved byte
+		planes, bitCount                    uint16
+		bytesInRes                          uint32
+		iconID                              uint16
+	}
+	entries := make([]entry, 0, count)
+	for i := 0; i < count; i++ {
+		off := 6 + i*14
+		if off+14 > len(group) {
+			return nil, fmt.Errorf("grupo de ícones truncado na entrada %d", i)
+		}
+		entries = append(entries, entry{
+			width:      group[off],
+			height:     group[off+1],
+			colorCount: group[off+2],
+			reserved:   group[off+3],
+			planes:     binary.LittleEndian.Uint16(group[off+4:]),
+			bitCount:   binary.LittleEndian.Uint16(group[off+6:]),
+			bytesInRes: binary.LittleEndian.Uint32(group[off+8:]),
+			iconID:     binary.LittleEndian.Uint16(group[off+12:]),
+		})
+	}
+	buf := &bytes.Buffer{}
+	_ = binary.Write(buf, binary.LittleEndian, uint16(0))
+	_ = binary.Write(buf, binary.LittleEndian, uint16(1))
+	_ = binary.Write(buf, binary.LittleEndian, uint16(count))
+	offset := uint32(6 + 16*count)
+	var blobs [][]byte
+	for _, e := range entries {
+		res, err := windows.FindResource(mod, windows.ResourceID(e.iconID), windows.RT_ICON)
+		if err != nil {
+			return nil, fmt.Errorf("RT_ICON %d não encontrado: %w", e.iconID, err)
+		}
+		data, err := windows.LoadResourceData(mod, res)
+		if err != nil {
+			return nil, err
+		}
+		blobs = append(blobs, data)
+		buf.WriteByte(e.width)
+		buf.WriteByte(e.height)
+		buf.WriteByte(e.colorCount)
+		buf.WriteByte(e.reserved)
+		_ = binary.Write(buf, binary.LittleEndian, e.planes)
+		_ = binary.Write(buf, binary.LittleEndian, e.bitCount)
+		_ = binary.Write(buf, binary.LittleEndian, e.bytesInRes)
+		_ = binary.Write(buf, binary.LittleEndian, offset)
+		offset += e.bytesInRes
+	}
+	for _, b := range blobs {
+		buf.Write(b)
+	}
+	return buf.Bytes(), nil
 }

@@ -13,7 +13,7 @@ before:
     # go-winres make lê versioninfo.json (--in) e emite rsrc_windows_*.syso
     # na pasta do package, embedados automaticamente pelo go build no Windows.
     # O GoReleaser executa hooks sem shell, então o condicional vai via sh -c.
-    - sh -c "if command -v go-winres >/dev/null 2>&1; then cd cmd/focusguard-daemon && go-winres make --in ../../packaging/versioninfo-daemon.json --arch amd64,arm64 && cd ../../cmd/focusguard && go-winres make --in versioninfo.json --arch amd64,arm64 && cd ../../cmd/focusguard-tray && go-winres make --in versioninfo.json --arch amd64,arm64 && cd ../../cmd/focusguard-watchdog && go-winres make --in versioninfo.json --arch amd64,arm64; fi"
+    - sh -c "if command -v go-winres >/dev/null 2>&1; then cd cmd/focusguard-daemon && go-winres make --in ../../packaging/versioninfo-daemon.json --arch amd64,arm64 && cd ../../cmd/focusguard && go-winres make --in versioninfo.json --arch amd64,arm64 && cd ../../cmd/focusguard-watchdog && go-winres make --in versioninfo.json --arch amd64,arm64; fi"
     # Compila a interface web (React) e copia o dist para cmd/focusguard-web/assets
     # (embutido via go:embed). Requer Node.js no runner da release.
     - sh -c "cd focusguard-ui && npm ci && npm run build && find ../cmd/focusguard-web/assets -mindepth 1 -maxdepth 1 ! -name '.gitkeep' -exec rm -rf {} + && cp -r dist/. ../cmd/focusguard-web/assets/"
@@ -61,21 +61,6 @@ builds:
     ldflags:
       - -s -w
 
-  - id: tray-windows
-    main: ./cmd/focusguard-tray
-    binary: focusguard-tray
-    goos:
-      - windows
-    goarch:
-      - amd64
-      - arm64
-    env:
-      - CGO_ENABLED=0
-    flags:
-      - -trimpath
-    ldflags:
-      - -s -w -H windowsgui
-
   - id: web-windows
     main: ./cmd/focusguard-web
     binary: focusguard-web
@@ -87,7 +72,7 @@ builds:
     flags:
       - -trimpath
     ldflags:
-      - -s -w
+      - -s -w -H windowsgui
 
 archives:
   - id: windows
@@ -95,7 +80,6 @@ archives:
       - cli-windows
       - daemon-windows
       - watchdog-windows
-      - tray-windows
       - web-windows
     formats:
       - zip

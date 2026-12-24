@@ -156,18 +156,15 @@
       {{end}}
       <InstallExecuteSequence>
          {{range $i, $h := .Hooks}}
-         <!-- Hooks de install rodam DEPOIS de InstallServices (que registra o
-              serviço no SCM) para que `sc failure` encontre o serviço. A
-              condição padrão é NOT Installed AND NOT REMOVE (instalação
-              limpa); um hook pode sobrescrevê-la com `condition` — ex.: o
-              start do tray usa NOT REMOVE para rodar TAMBÉM no upgrade (o
-              tray não é serviço: quem o traz de volta após atualizar é este
-              hook, e ele precisa existir antes — o taskkill do tray com
-              when="" roda Before=InstallValidate, ANTES do
-              RemoveExistingProducts, para liberar o .exe travado na troca de
-              binários; sem isso o upgrade agendava a remoção para reboot e
-              o Windows mostrava "não pode encontrar focusguard-tray.exe"). -->
-         <Custom Action="CustomExec{{$i}}" {{if eq $h.When "install"}} After="InstallServices" {{else if eq $h.Execute "immediate"}} Before="InstallValidate" {{else}} After="InstallInitialize" {{end}}>
+         <!-- Hooks de install deferred rodam DEPOIS de InstallServices (que
+              registra o serviço no SCM) para que `sc failure` encontre o
+              serviço. Hooks de install immediate (ex.: start do tray, com
+              Impersonate="yes") devem rodar DEPOIS de InstallFinalize, pois
+              ações immediate executam na fase de geração do script — antes
+              dos arquivos serem copiados pelo script deferred. O taskkill do
+              tray (when="") roda Before=InstallValidate para liberar o .exe
+              travado em upgrades. -->
+         <Custom Action="CustomExec{{$i}}" {{if eq $h.When "install"}}{{if eq $h.Execute "immediate"}} After="InstallFinalize" {{else}} After="InstallServices" {{end}}{{else if eq $h.Execute "immediate"}} Before="InstallValidate" {{else}} After="InstallInitialize" {{end}}>
             {{if eq $h.When "install"}}
             {{if gt ($h.Condition | len) 0}}
             <![CDATA[{{$h.Condition}}]]>
