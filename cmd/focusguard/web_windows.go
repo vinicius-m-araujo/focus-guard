@@ -14,7 +14,7 @@ import (
 // console, e retorna imediatamente. O processo continua vivo após o CLI sair
 // (a interface fica disponível para o navegador).
 func spawnWebServer(path string) error {
-	cmd := exec.Command(path)
+	cmd := exec.Command(path, "-headless")
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard

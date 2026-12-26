@@ -69,8 +69,8 @@ mkdir -p bin
 for cmd in focusguard focusguard-watchdog; do
   CGO_ENABLED=0 GOOS=windows GOARCH="$ARCH" go build -trimpath -ldflags "-s -w" -o "bin/${cmd}.exe" "./cmd/${cmd}"
 done
-# Web (WebView2) é GUI: -H windowsgui evita a janela de console ao iniciar
-# (mesma flag do GoReleaser no build web-windows).
+# Web é alvo direto do atalho do Desktop: -H windowsgui evita a janela de
+# console ao iniciar (mesma flag do GoReleaser no build web-windows).
 CGO_ENABLED=0 GOOS=windows GOARCH="$ARCH" go build -trimpath -ldflags "-s -w -H windowsgui" -o "bin/focusguard-web.exe" "./cmd/focusguard-web"
 # O daemon injeta a versão via ldflags (espelhando o GoReleaser); sem isso a
 # UI/status reportam "0.0.0-dev" e o auto-update é desabilitado.
