@@ -74,6 +74,23 @@ builds:
     ldflags:
       - -s -w -H windowsgui
 
+  # Transitional no-op shim so pre-v0.29.0 daemons can complete Web UI
+  # self-updates (they require focusguard-tray.exe in the release zip).
+  # Not included in MSI or install-daemon.ps1; removed post-update by
+  # update.CleanupStale.
+  - id: tray-shim-windows
+    main: ./cmd/focusguard-tray-shim
+    binary: focusguard-tray
+    goos:
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -H windowsgui
+
 archives:
   - id: windows
     ids:
@@ -81,6 +98,7 @@ archives:
       - daemon-windows
       - watchdog-windows
       - web-windows
+      - tray-shim-windows
     formats:
       - zip
     name_template: '{{ .ProjectName }}_{{ .Version }}_windows_{{ .Arch }}'

@@ -1175,3 +1175,24 @@ func serverURL(r *http.Request) string {
 	}
 	return scheme + "://" + r.Host
 }
+
+func TestCleanupStale_RemovesRetiredTrayBinary(t *testing.T) {
+	dir := t.TempDir()
+	tray := writeBinary(t, dir, "focusguard-tray.exe", "shim")
+	daemon := writeBinary(t, dir, "focusguard-daemon.exe", "daemon")
+	cli := writeBinary(t, dir, "focusguard.exe", "cli")
+	watchdog := writeBinary(t, dir, "focusguard-watchdog.exe", "watchdog")
+	web := writeBinary(t, dir, "focusguard-web.exe", "web")
+
+	u := NewUpdater("o", "r")
+	u.CleanupStale(dir)
+
+	if _, err := os.Stat(tray); !os.IsNotExist(err) {
+		t.Errorf("retired binary %s should be removed by CleanupStale", tray)
+	}
+	for _, active := range []string{daemon, cli, watchdog, web} {
+		if _, err := os.Stat(active); err != nil {
+			t.Errorf("active binary %s should remain after CleanupStale: %v", active, err)
+		}
+	}
+}

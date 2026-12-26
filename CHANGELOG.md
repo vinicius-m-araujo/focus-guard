@@ -7,6 +7,13 @@ e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR
 
 ## [Não publicado]
 
+## [0.29.1] - 2026-12-26
+
+### Corrigido
+
+- **Atualização pela interface a partir de versões `v0.28.x`** —
+  adicionado shim no-op transitório `cmd/focusguard-tray-shim` emitido como `focusguard-tray.exe` **apenas** no arquivo `.zip` do GoReleaser (fora do MSI e de `install-daemon.ps1`), desbloqueando o `UpdateToAll()` de daemons antigos que ainda exigem o binário removido na `v0.29.0`. Após a atualização, `update.CleanupStale()` remove automaticamente o `focusguard-tray.exe` legado da pasta de instalação.
+
 ## [0.29.0] - 2026-12-24
 
 ### 🪟 Instalador MSI, Interface Nativa Sem Terminal & Remoção do Tray

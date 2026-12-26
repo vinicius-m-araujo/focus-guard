@@ -29,7 +29,7 @@
 4. **Idempotent Installers & Best-Effort Steps**: Re-running `install-daemon.ps1` must cleanly update services/shortcuts; non-critical steps (shortcut, tray autostart, Defender exclusions) must warn and continue on failure.
 5. **Windows Process Locks in MSI Upgrades**: Running tray/web processes lock `.exe` files; WiX hooks stop processes before `InstallValidate`. Immediate `when: "install"` hooks (such as launching `focusguard-tray.exe` with `Impersonate="yes"`) **must** run `After="InstallFinalize"` in `scripts/msi/product.wxs` so files are actually on disk (deferred actions run at `InstallFinalize`, not at `InstallServices`). Service recovery actions in `install-daemon.ps1`, `msi/wix.json`, and `internal/infrastructure/autostart` must stay aligned.
 6. **Unified MSI `UpgradeCode`**: Desktop and Server editions share the same `UpgradeCode` (`AllowSameVersionUpgrades="yes"`). Keep temporary WiX build artifacts on the same drive as the repo.
-7. **GoReleaser Hooks**: `.goreleaser.yaml` hooks run `sh -c` explicitly because GoReleaser does not invoke hooks inside a subshell.
+7. **GoReleaser Hooks**: `.goreleaser.yaml` hooks run `sh -c` explicitly because GoReleaser does not invoke hooks inside a subshell. The `tray-shim-windows` target emits a transitional no-op `focusguard-tray.exe` in the release zip only (not in MSI or `install-daemon.ps1`) to unblock self-updates from pre-`v0.29.0` daemons.
 
 ---
 

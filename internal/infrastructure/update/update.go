@@ -417,6 +417,14 @@ func (u *Updater) CleanupBackup(backupPath string) error {
 // consumido, então fica só como a "versão antiga" que o usuário vê acumulada
 // na pasta após os updates. Best-effort: failures are ignored (they are
 // cosmetic — a locked .old/.trash on Windows is simply retried next boot).
+// retiredBinaries lists executables removed in newer releases (e.g. the
+// deprecated tray app). CleanupStale removes them best-effort so upgrades from
+// older versions that shipped a transitional shim do not leave obsolete files
+// behind in the install directory.
+var retiredBinaries = map[string]bool{
+	"focusguard-tray.exe": true,
+}
+
 func (u *Updater) CleanupStale(installDir string) {
 	if installDir == "" {
 		return
@@ -438,6 +446,10 @@ func (u *Updater) CleanupStale(installDir string) {
 		name := e.Name()
 		path := filepath.Join(installDir, name)
 
+		if retiredBinaries[strings.ToLower(name)] {
+			_ = os.Remove(path)
+			continue
+		}
 		if strings.HasSuffix(name, ".old") || strings.HasSuffix(name, ".trash") {
 			_ = os.Remove(path)
 			continue

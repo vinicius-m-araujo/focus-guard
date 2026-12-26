@@ -13,6 +13,7 @@
 | `cmd/focusguard-watchdog/` | External health-check & Smart Recovery Windows service (`FocusGuardWatchdog`). | `versioninfo.json` (icon + version, **no admin manifest**) |
 | `cmd/focusguard-web/` | Unelevated HTTP server + native WebView2 window (`-headless` fallback) embedding React UI via `go:embed all:assets`. Direct target of the Desktop shortcut. | Compiled with `-H windowsgui` (no console window); **no admin manifest** — never elevate |
 | `cmd/focusguard-icon/` | Build-time pure-stdlib multi-size `.ico` and `.png` generator from `packaging/artwork/focusguard.png`. | — |
+| `cmd/focusguard-tray-shim/` | Transitional no-op `focusguard-tray.exe` emitted **only** in the GoReleaser zip so pre-`v0.29.0` daemons can complete Web UI self-updates; deleted post-update by `update.CleanupStale`. Remove once `v0.28.x` upgrades are retired. | Compiled with `-H windowsgui`; **no admin manifest** |
 
 ---
 
